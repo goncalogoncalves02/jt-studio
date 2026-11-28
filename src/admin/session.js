@@ -23,7 +23,7 @@ function ensureChannel() {
     channel.addEventListener('message', (event) => {
       if (event.data?.type !== 'session-changed') return;
       const reason = SESSION_REASONS.has(event.data.reason) ? event.data.reason : 'reauth-required';
-      reauthUserId = reason === 'reauth-required' ? currentSession?.user?.id ?? null : null;
+      reauthUserId = reason === 'reauth-required' || reason === 'login' ? currentSession?.user?.id ?? null : null;
       epoch += 1;
       currentSession = null;
       publish('session-changed', reason, false);
@@ -45,9 +45,19 @@ export function initializeSessionCoordination() { return ensureChannel(); }
 export function sessionEpoch() { return epoch; }
 export function getSessionState() { return currentSession; }
 
-export function preserveEditorDraft(draft, postId, revision) {
-  if (reauthUserId && draft && typeof draft === 'object') editorRecovery = { userId: reauthUserId, postId: postId ?? null, revision: revision ?? 0, draft };
+export function preserveEditorDraft(draft, postId, revision, mediaDescriptors = []) {
+  if (reauthUserId && draft && typeof draft === 'object') {
+    const media = Array.isArray(mediaDescriptors) ? mediaDescriptors.flatMap((item) => {
+      if (typeof item?.id !== 'string' || !Array.isArray(item.variants)) return [];
+      const variants = item.variants.filter((variant) => Number.isInteger(variant?.width) && Number.isInteger(variant?.height))
+        .map(({ width, height }) => ({ width, height }));
+      return variants.length ? [{ id: item.id, variants }] : [];
+    }) : [];
+    editorRecovery = { userId: reauthUserId, postId: postId ?? null, revision: revision ?? 0, draft, mediaDescriptors: media };
+  }
 }
+
+export function hasEditorDraft() { return editorRecovery !== null; }
 
 export function takeEditorDraft(userId) {
   const recovery = editorRecovery;

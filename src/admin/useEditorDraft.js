@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { adminFetch } from './api.js';
 import { preserveEditorDraft, sessionEpoch, subscribeSession } from './session.js';
 import { AutosaveController } from './autosave.js';
+import { referencedDraftMediaIds } from '../blog/content-validate.js';
 
 export function draftFields(post = {}) {
   return {
@@ -14,7 +15,7 @@ export function draftFields(post = {}) {
   };
 }
 
-export function useEditorDraft(initialPost, epoch, onSaved, recoveredDraft, recoveredRevision, onRecoveryRestored) {
+export function useEditorDraft(initialPost, epoch, onSaved, recoveredDraft, recoveredRevision, onRecoveryRestored, mediaRef) {
   const originalPost = recoveredDraft && initialPost ? { ...initialPost, revision: recoveredRevision } : initialPost;
   const [post, setPost] = useState(originalPost);
   const [draft, setDraft] = useState(() => ({ ...draftFields(initialPost ?? undefined), ...recoveredDraft }));
@@ -54,8 +55,11 @@ export function useEditorDraft(initialPost, epoch, onSaved, recoveredDraft, reco
     controller.current = autosave;
     if (recoveredDraft) onRecoveryRestored?.();
     const unsubscribe = subscribeSession(({ reason }) => {
-      if (reason === 'reauth-required' && ['pending', 'saving', 'error', 'conflict'].includes(saveStateRef.current)) {
-        preserveEditorDraft(draftRef.current, postRef.current?.id, postRef.current?.revision);
+      if ((reason === 'reauth-required' || reason === 'login') && ['pending', 'saving', 'error', 'conflict'].includes(saveStateRef.current)) {
+        const referenced = referencedDraftMediaIds(draftRef.current);
+        const media = [...(mediaRef?.current?.values?.() ?? [])]
+          .filter(({ id }) => referenced.has(id)).map(({ id, variants }) => ({ id, variants }));
+        preserveEditorDraft(draftRef.current, postRef.current?.id, postRef.current?.revision, media);
       }
       autosave.dispose();
     });
@@ -64,7 +68,7 @@ export function useEditorDraft(initialPost, epoch, onSaved, recoveredDraft, reco
       autosave.dispose();
       controller.current = null;
     };
-  }, [epoch, onSaved, recoveredDraft, onRecoveryRestored]);
+  }, [epoch, onSaved, recoveredDraft, onRecoveryRestored, mediaRef]);
 
   function update(fields) {
     if (epoch !== sessionEpoch()) return;

@@ -44,7 +44,7 @@ function assertDeadline(signal) {
 }
 
 function isTransientAuthFailure(error) {
-  return error instanceof TypeError || error?.status === 0 || error?.status >= 500;
+  return error instanceof TypeError || error?.status === 0 || error?.status === 429 || error?.status >= 500;
 }
 
 function authUnavailable() {

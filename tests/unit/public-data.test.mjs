@@ -85,3 +85,10 @@ test('rejects duplicate body media and conflicting cover definitions', async () 
     });
   }
 });
+
+test('the public browser consumer accepts the reserved empty release identity', async () => {
+  const seed = '00000000-0000-0000-0000-000000000001';
+  await withFetch({ ok: true, status: 200, async json() { return []; } }, async () => {
+    assert.deepEqual(await createPublicDataApi(seed).loadPublicIndex(), []);
+  });
+});

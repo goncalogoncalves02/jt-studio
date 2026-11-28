@@ -10,7 +10,7 @@ function renderNode(node, mediaMap, key) {
         else if (mark.type === 'italic') content = <em key={`${key}-italic`}>{content}</em>;
         else if (mark.type === 'link') {
           const href = mark.attrs?.href;
-          if (typeof href !== 'string' || !/^(https?:|mailto:|tel:|\/[^/])/u.test(href)) throw new TypeError('The published link is unsafe.');
+          if (typeof href !== 'string' || !(href === '/' || /^(https?:|mailto:|tel:|\/[^/])/u.test(href))) throw new TypeError('The published link is unsafe.');
           const external = /^https?:/u.test(href);
           content = <a key={`${key}-link`} href={href} {...(external ? { rel: 'noreferrer noopener' } : {})}>{content}</a>;
         } else throw new TypeError('The published mark is unsupported.');

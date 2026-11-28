@@ -1,4 +1,5 @@
 import { validateDraft } from './content-validate.js';
+import { isPublicReleaseId } from './release-id.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
@@ -6,7 +7,7 @@ const SUMMARY_KEYS = new Set(['id', 'slug', 'title', 'excerpt', 'coverMedia', 's
 const POST_KEYS = new Set([...SUMMARY_KEYS, 'document', 'media']);
 
 function assertReleaseId(releaseId) {
-  if (typeof releaseId !== 'string' || !UUID.test(releaseId)) throw new TypeError('Public release identity is invalid.');
+  if (!isPublicReleaseId(releaseId)) throw new TypeError('Public release identity is invalid.');
 }
 
 function assertResponse(ok, status, resource) {

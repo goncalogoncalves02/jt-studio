@@ -20,6 +20,7 @@ test('published index is body-free and opening one article downloads only its ve
   const indexText = await indexResponse.text();
   expect(JSON.parse(indexText)).toHaveLength(100);
   expect(indexText).not.toContain('body-sentinel-post-');
+  expect(JSON.parse(await (await request.get('/blog-release.json')).text()).releaseId).toBe(releaseId);
 
   await page.goto('/blog');
   await expect(page.locator('main article')).toHaveCount(100);
@@ -65,6 +66,16 @@ test('shared cover and inline image load together after client navigation', asyn
   const card = page.locator('main article img').first();
   expect(await card.getAttribute('style')).toBeNull();
   await expect(card).toHaveCSS('object-fit', 'cover');
+});
+
+test('published home links render through SSR and navigate to the site root', async ({ page }) => {
+  const response = await page.goto('/blog/post-000');
+  expect(response.status()).toBe(200);
+  const home = page.locator('main article a[href="/"]');
+  await expect(home).toHaveText('Home');
+  await home.click();
+  await expect(page).toHaveURL(`${localBase}/`);
+  await expect(page.locator('main h1')).toBeVisible();
 });
 
 test('public DocumentV1 formatting is visible, nested, keyboard accessible, and responsive', async ({ page }) => {

@@ -41,6 +41,7 @@ const posts = Array.from({ length: 100 }, (_, index) => {
       ] }] },
       { type: 'paragraph', content: [
         { type: 'text', text: 'External ' }, { type: 'text', text: 'Link seguro', marks: [{ type: 'link', attrs: { href: 'https://example.test/reference' } }] },
+        { type: 'text', text: ' · ' }, { type: 'text', text: 'Home', marks: [{ type: 'link', attrs: { href: '/' } }] },
         { type: 'hardBreak' }, { type: 'text', text: 'Internal ' }, { type: 'text', text: 'Serviços', marks: [{ type: 'link', attrs: { href: '/servicos' } }] },
       ] },
     );

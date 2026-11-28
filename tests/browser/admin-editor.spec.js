@@ -12,9 +12,20 @@ const post = {
   coverMediaId: null, serviceId: 1, preparedAction: null, contentModifiedAt: '2026-11-24T12:00:00Z',
 };
 
+async function beforeUnloadIsBlocked(page) {
+  return page.evaluate(() => {
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+}
+
 async function setup(page, initialUserId = id, initiallyLoggedIn = true, initialFixturePost = post, initialMedia = []) {
   const writes = [];
   const expectedRevisions = [];
+  const savedIds = [];
+  const completedMedia = [];
+  let createdPosts = 0;
   let postReads = 0;
   let confirms = 0;
   let allowLive = false;
@@ -47,6 +58,14 @@ async function setup(page, initialUserId = id, initiallyLoggedIn = true, initial
       case '/api/admin/publication/current': return reply({ publication: null });
       case '/api/admin/publication/review':
         return reply({ changes: [{ postId: id, revision: 1, action: 'upsert', title: fixturePost.title, slug: fixturePost.slug }] });
+      case '/api/admin/media/upload': return route.fulfill({ status: 204, body: '' });
+      case '/api/admin/media/preview': return route.fulfill({ path: 'tests/fixtures/media/small.webp', contentType: 'image/webp' });
+      case '/api/admin/media/complete': {
+        const body = route.request().postDataJSON();
+        const media = { id: body.mediaId, variants: [{ width: 480, height: 320 }] };
+        completedMedia.push(media);
+        return reply({ media });
+      }
       case '/api/admin/posts':
         if (method === 'GET' && url.searchParams.has('id')) postReads += 1;
         if (method === 'GET' && url.searchParams.has('id') && expireNextRead) {
@@ -65,9 +84,11 @@ async function setup(page, initialUserId = id, initiallyLoggedIn = true, initial
             expireNextWrite = false;
             return route.fulfill({ status: 401, json: { error: { code: 'BLOG_AUTH_REQUIRED', message: 'Sign in again.' } } });
           }
-          if (body.expectedRevision !== currentRevision) return route.fulfill({ status: 409, json: { error: { code: 'BLOG_STALE_REVISION', message: 'Conflict.' } } });
+          if (body.post.id && body.expectedRevision !== currentRevision) return route.fulfill({ status: 409, json: { error: { code: 'BLOG_STALE_REVISION', message: 'Conflict.' } } });
           writes.push(body);
-          fixturePost = { ...fixturePost, ...body.post, revision: body.expectedRevision + 1 };
+          const saved = { ...fixturePost, ...body.post, id: body.post.id ?? `00000000-0000-4000-8000-${String(2000 + createdPosts++).padStart(12, '0')}`, revision: body.expectedRevision + 1 };
+          savedIds.push(saved.id);
+          fixturePost = saved;
           currentRevision = fixturePost.revision;
           return reply({ post: fixturePost });
         }
@@ -78,7 +99,7 @@ async function setup(page, initialUserId = id, initiallyLoggedIn = true, initial
       default: return route.fulfill({ status: 404, json: {} });
     }
   });
-  return { writes, expectedRevisions, getPostReads: () => postReads, waitForHeldRead: () => heldReadStarted, holdNextRead: () => { holdNextRead = true; }, releaseRead: () => releaseHeldRead?.(), getConfirms: () => confirms, publish: () => { allowLive = true; }, expireNextWrite: () => { expireNextWrite = true; }, expireNextRead: () => { expireNextRead = true; }, setRevision: value => { currentRevision = value; }, setUser: value => { currentUserId = value; } };
+  return { writes, expectedRevisions, savedIds, completedMedia, getPostReads: () => postReads, waitForHeldRead: () => heldReadStarted, holdNextRead: () => { holdNextRead = true; }, releaseRead: () => releaseHeldRead?.(), getConfirms: () => confirms, publish: () => { allowLive = true; }, expireNextWrite: () => { expireNextWrite = true; }, expireNextRead: () => { expireNextRead = true; }, setRevision: value => { currentRevision = value; }, setUser: value => { currentUserId = value; } };
 }
 
 for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }]) {
@@ -146,6 +167,26 @@ test('a new article opens the empty editor', async ({ page }) => {
   await expect(page.getByRole('textbox', { name: 'Título', exact: true })).toHaveValue('');
   await expect(page.getByRole('textbox', { name: 'Corpo do artigo' })).toBeVisible();
   await expect(page.getByRole('slider')).toHaveCount(0);
+});
+
+test('saving a new article and choosing new again opens a second revision-zero draft', async ({ page }) => {
+  const state = await setup(page, id, true, { ...post, revision: 0 });
+  await page.goto('/admin');
+  const newArticle = page.getByRole('button', { name: 'Novo artigo', exact: true });
+  const title = page.getByRole('textbox', { name: 'Título', exact: true });
+  await newArticle.click();
+  await title.fill('Primeiro artigo');
+  await page.getByRole('button', { name: 'Guardar agora', exact: true }).click();
+  await expect.poll(() => state.writes.length).toBe(1);
+  await expect(page.getByRole('status').filter({ hasText: /^Guardado$/u })).toBeVisible();
+  await newArticle.click();
+  await expect(title).toHaveValue('');
+  await title.fill('Segundo artigo');
+  await page.getByRole('button', { name: 'Guardar agora', exact: true }).click();
+  await expect.poll(() => state.writes.length).toBe(2);
+  expect(state.expectedRevisions).toEqual([0, 0]);
+  expect(new Set(state.savedIds).size).toBe(2);
+  expect(state.writes.map(({ post: saved }) => saved.title)).toEqual(['Primeiro artigo', 'Segundo artigo']);
 });
 
 test('an unavailable referenced image does not show a width slider', async ({ page }) => {
@@ -253,6 +294,12 @@ test('reauth restores only the in-memory draft and keeps its original revision w
   state.expireNextWrite();
   await page.getByRole('button', { name: 'Guardar agora' }).click();
   await expect(page.getByRole('heading', { name: 'Entrar' })).toBeVisible();
+  expect(await beforeUnloadIsBlocked(page)).toBe(true);
+  const loginNavigation = new Promise(resolve => page.once('dialog', async prompt => { resolve(prompt.message()); await prompt.dismiss(); }));
+  await page.locator('nav').getByRole('link', { name: 'Início' }).click();
+  expect(await loginNavigation).toMatch(/rascunho.*descartá-lo/iu);
+  await expect(page.getByRole('heading', { name: 'Entrar' })).toBeVisible();
+  expect(await beforeUnloadIsBlocked(page)).toBe(true);
   state.setRevision(2);
   state.expireNextRead();
   await page.getByLabel('Email').fill('editor@example.test');
@@ -300,7 +347,88 @@ test('a different identity logged in from another tab cannot receive the previou
   await otherTab.close();
 });
 
-test('canceling navigation while a recovered draft is reopening preserves the draft', async ({ page }) => {
+test('same-owner login from another tab keeps a dirty draft in memory through a temporary session-read failure', async ({ page, context }) => {
+  const state = await setup(page);
+  await page.goto('/admin');
+  await page.getByRole('button', { name: post.title, exact: false }).click();
+  const title = page.getByRole('textbox', { name: 'Título', exact: true });
+  const otherTab = await context.newPage();
+  await setup(otherTab, id, false);
+  await otherTab.route('**/api/admin/session', (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ status: 503, json: { error: { code: 'BLOG_AUTH_UNAVAILABLE' } } });
+    return route.fallback();
+  });
+  await otherTab.goto('/admin');
+  await otherTab.getByLabel('Email').fill('editor@example.test');
+  await otherTab.getByLabel('Palavra-passe').fill('fixture-password');
+  await title.fill('Rascunho não guardado antes de login noutra aba');
+  await otherTab.getByRole('button', { name: 'Iniciar sessão' }).click();
+  await expect(otherTab.getByRole('heading', { name: 'Comece a escrever' })).toBeVisible();
+  await expect(title).toHaveValue('Rascunho não guardado antes de login noutra aba');
+  await expect(page.getByRole('status').filter({ hasText: 'Alterações por guardar' })).toBeVisible();
+  await page.waitForTimeout(900);
+  expect(state.writes).toHaveLength(0);
+});
+
+test('same-owner reauth restores new cover and inline media from in-memory dimensions only', async ({ page }) => {
+  const state = await setup(page);
+  await page.goto('/admin');
+  await page.getByRole('button', { name: post.title, exact: false }).click();
+  await page.getByRole('button', { name: 'Inserir imagem' }).click();
+  await page.getByLabel('Escolher imagem').setInputFiles('tests/fixtures/media/small.webp');
+  await expect(page.getByRole('status').filter({ hasText: 'Imagem privada pronta para usar.' })).toBeVisible({ timeout: 10_000 });
+  await page.getByLabel('Descrição alternativa').fill('Imagem recuperada no corpo');
+  await page.getByRole('button', { name: 'Inserir no artigo' }).click();
+  await page.getByRole('button', { name: 'Adicionar capa' }).click();
+  await page.getByLabel('Escolher imagem').setInputFiles('tests/fixtures/media/small.webp');
+  await expect.poll(() => state.completedMedia.length).toBe(2);
+  const inlineMediaId = state.completedMedia[0].id;
+  const coverMediaId = state.completedMedia[1].id;
+  state.expireNextWrite();
+  await page.getByRole('button', { name: 'Guardar agora' }).click();
+  await expect(page.getByRole('heading', { name: 'Entrar' })).toBeVisible();
+  await expect(page.locator('body')).not.toContainText(inlineMediaId);
+  await expect(page.locator('body')).not.toContainText(coverMediaId);
+  await page.getByLabel('Email').fill('editor@example.test');
+  await page.getByLabel('Palavra-passe').fill('fixture-password');
+  await page.getByRole('button', { name: 'Iniciar sessão' }).click();
+  const inlineImage = page.locator('.editor-inline-image img');
+  const coverImage = page.locator('.editor-cover-width-image');
+  await expect(inlineImage).toHaveAttribute('src', new RegExp(`mediaId=${inlineMediaId}`, 'u'));
+  await expect(coverImage).toHaveAttribute('src', new RegExp(`mediaId=${coverMediaId}`, 'u'));
+  await expect(inlineImage).toHaveAttribute('width', '480');
+  await expect(coverImage).toHaveAttribute('width', '480');
+  const storageValues = await page.evaluate(() => [localStorage, sessionStorage].flatMap(storage => Object.entries(storage).flat()).join('|'));
+  expect(storageValues).not.toContain(inlineMediaId);
+  expect(storageValues).not.toContain(coverMediaId);
+  expect(storageValues).not.toMatch(/access_token|refresh_token|csrfToken/iu);
+  expect(state.writes).toHaveLength(0);
+});
+
+test('another owner logging in from a second tab cannot receive the prior owner draft', async ({ page, context }) => {
+  const state = await setup(page);
+  await page.goto('/admin');
+  await page.getByRole('button', { name: post.title, exact: false }).click();
+  const otherId = 'e570b29a-6316-43bc-81a2-206f6f9ef8f5';
+  const otherTab = await context.newPage();
+  await setup(otherTab, otherId, false);
+  await otherTab.route('**/api/admin/session', (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ status: 503, json: { error: { code: 'BLOG_AUTH_UNAVAILABLE' } } });
+    return route.fallback();
+  });
+  await otherTab.goto('/admin');
+  await otherTab.getByLabel('Email').fill('other@example.test');
+  await otherTab.getByLabel('Palavra-passe').fill('fixture-password');
+  await page.getByRole('textbox', { name: 'Título', exact: true }).fill('Privado do primeiro utilizador');
+  state.setUser(otherId);
+  await otherTab.getByRole('button', { name: 'Iniciar sessão' }).click();
+  await expect(otherTab.getByRole('heading', { name: 'Comece a escrever' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Entrar' })).toHaveCount(0);
+  await expect(page.getByText('Privado do primeiro utilizador')).toHaveCount(0);
+  expect(state.writes).toHaveLength(0);
+});
+
+test('canceling navigation during recovery preserves the snapshot until explicit discard', async ({ page }) => {
   const state = await setup(page);
   await page.goto('/admin');
   await page.getByRole('button', { name: post.title, exact: false }).click();
@@ -317,6 +445,7 @@ test('canceling navigation while a recovered draft is reopening preserves the dr
   await page.getByLabel('Palavra-passe').fill('fixture-password');
   await page.getByRole('button', { name: 'Iniciar sessão' }).click();
   await state.waitForHeldRead();
+  expect(await beforeUnloadIsBlocked(page)).toBe(true);
 
   const dialog = new Promise(resolve => page.once('dialog', async prompt => {
     resolve(prompt.message());
@@ -330,6 +459,11 @@ test('canceling navigation while a recovered draft is reopening preserves the dr
   }));
   await page.locator('nav').getByRole('link', { name: 'Início' }).click();
   expect(await linkDialog).toMatch(/rascunho recuperado.*descartá-lo/iu);
+  const accepted = new Promise(resolve => page.once('dialog', async prompt => { resolve(prompt.message()); await prompt.accept(); }));
+  await page.getByRole('button', { name: 'Novo artigo' }).click();
+  expect(await accepted).toMatch(/texto recuperado.*descartá-lo/iu);
+  await expect(page.getByRole('textbox', { name: 'Título', exact: true })).toHaveValue('');
+  expect(await beforeUnloadIsBlocked(page)).toBe(false);
   state.releaseRead();
-  await expect(page.getByRole('textbox', { name: 'Corpo do artigo' })).toContainText('Não perder durante a recuperação');
+  await expect(page.getByRole('textbox', { name: 'Corpo do artigo' })).not.toContainText('Não perder durante a recuperação');
 });

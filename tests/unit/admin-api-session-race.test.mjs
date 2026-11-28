@@ -118,11 +118,11 @@ test('reauth retains only an in-memory editor draft for the same reauthenticated
   const capturedEpoch = sessionEpoch();
   setSession({ user: { id: 'editor-user' }, csrfToken: 'csrf', expiresAt: 'later' }, capturedEpoch);
   const unsubscribe = subscribeSession(({ reason }) => {
-    if (reason === 'reauth-required') preserveEditorDraft({ title: 'unsaved' }, 'post-1', 7);
+    if (reason === 'reauth-required') preserveEditorDraft({ title: 'unsaved' }, 'post-1', 7, [{ id: 'new-media', variants: [{ width: 480, height: 320, url: '/private?token=hidden' }] }]);
   });
   clearSession(sessionEpoch(), 'reauth-required');
   unsubscribe();
-  const snapshot = { userId: 'editor-user', postId: 'post-1', revision: 7, draft: { title: 'unsaved' } };
+  const snapshot = { userId: 'editor-user', postId: 'post-1', revision: 7, draft: { title: 'unsaved' }, mediaDescriptors: [{ id: 'new-media', variants: [{ width: 480, height: 320 }] }] };
   assert.deepEqual(takeEditorDraft('editor-user'), snapshot);
   assert.deepEqual(takeEditorDraft('editor-user'), snapshot, 'snapshot remains available until the post is reopened');
   assert.equal(takeEditorDraft('another-user'), null, 'another identity clears the protected snapshot');

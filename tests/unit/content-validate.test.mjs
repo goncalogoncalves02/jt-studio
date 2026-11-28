@@ -74,6 +74,17 @@ test('DocumentV1 accepts optional cover and per-occurrence image widths with leg
   assert.deepEqual(draft.document.content.map(({ attrs }) => attrs.width), [45, 80, undefined]);
 });
 
+test('recovery media collection tolerates locally invalid text without validating or dropping referenced IDs', () => {
+  const draft = {
+    coverMediaId: 'new-cover',
+    document: { type: 'doc', content: [
+      { type: 'text', text: 'x'.repeat(MAX_DOCUMENT_BYTES + 1) },
+      { type: 'image', attrs: { mediaId: 'new-inline' } },
+    ] },
+  };
+  assert.deepEqual([...validator.referencedDraftMediaIds(draft)].sort(), ['new-cover', 'new-inline']);
+});
+
 test('DocumentV1 rejects widths outside 25–100 percent or not on the five point scale', () => {
   for (const width of [0, 20, 26, 105, '50', null]) {
     assert.throws(() => validator.validateDraft({ document: {

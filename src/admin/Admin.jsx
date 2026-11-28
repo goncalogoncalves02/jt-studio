@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom';
 import { FaArrowRight, FaFeatherPointed, FaPlus } from 'react-icons/fa6';
 import { adminFetch, getSession, login, logout, subscribeSession } from './api.js';
-import { discardEditorDraft, getSessionState, sessionEpoch, takeEditorDraft } from './session.js';
+import { discardEditorDraft, getSessionState, hasEditorDraft, sessionEpoch, takeEditorDraft } from './session.js';
 import PublicationReview from './PublicationReview.jsx';
 import './admin.css';
 
@@ -53,11 +53,12 @@ function describePost(post) {
 }
 
 function Workspace({ epoch, recovery, onRecoveryConsumed }) {
+  const newArticleSequence = useRef(0);
   const [listing, setListing] = useState({ posts: [], hasNext: false });
   const [page, setPage] = useState(1);
   const [listStatus, setListStatus] = useState('loading');
   const [active, setActive] = useState(() => recovery && !recovery.postId
-    ? { key: 'new', visibleId: 'new', post: null, media: [], recoveredDraft: recovery.draft, recoveredRevision: recovery.revision } : null);
+    ? { key: 'new', visibleId: 'new', post: null, media: [], recoveredDraft: recovery.draft, recoveredRevision: recovery.revision, recoveredMediaDescriptors: recovery.mediaDescriptors ?? [] } : null);
   const [review, setReview] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [error, setError] = useState('');
@@ -96,7 +97,7 @@ function Workspace({ epoch, recovery, onRecoveryConsumed }) {
     adminFetch('/api/admin/posts?id=' + encodeURIComponent(recovery.postId), {}, { epoch })
       .then(details => {
         if (activeRequest && recoveryLoad.current === loadId) {
-          setActive({ key: recovery.postId, visibleId: recovery.postId, ...details, recoveredDraft: recovery.draft, recoveredRevision: recovery.revision });
+          setActive({ key: recovery.postId, visibleId: recovery.postId, ...details, recoveredDraft: recovery.draft, recoveredRevision: recovery.revision, recoveredMediaDescriptors: recovery.mediaDescriptors ?? [] });
           setRecoveryFailed(false);
         }
       })
@@ -114,11 +115,15 @@ function Workspace({ epoch, recovery, onRecoveryConsumed }) {
       if (!window.confirm(message)) {
         event.preventDefault();
         event.stopPropagation();
+      } else if (recovery && !controls.current?.dirty) {
+        recoveryLoad.current += 1;
+        setRecoveryFailed(false);
+        onRecoveryConsumed();
       }
     };
     document.addEventListener('click', followLink, true);
     return () => document.removeEventListener('click', followLink, true);
-  }, [recovery]);
+  }, [recovery, onRecoveryConsumed]);
 
   const onSaved = useCallback((post) => {
     const summary = {
@@ -156,7 +161,7 @@ function Workspace({ epoch, recovery, onRecoveryConsumed }) {
       const details = id === 'new' ? { post: null, media: [] } : await adminFetch('/api/admin/posts?id=' + encodeURIComponent(id), {}, { epoch });
       if (epoch !== sessionEpoch()) return;
       setReview(false);
-      setActive({ key: id, visibleId: id, ...details });
+      setActive({ key: id === 'new' ? `new-${++newArticleSequence.current}` : id, visibleId: id, ...details });
       requestAnimationFrame(() => editorFocus.current?.focus());
     } catch (failure) {
       if (failure?.name !== 'AbortError') setError('Não foi possível abrir o artigo. Tente novamente.');
@@ -250,7 +255,7 @@ function Workspace({ epoch, recovery, onRecoveryConsumed }) {
             <PublicationReview epoch={epoch} onOnline={onOnline} />
           </> : active ? (
             <Suspense fallback={<p className="editor-panel" role="status">A carregar o editor…</p>}>
-              <ArticleEditor key={active.key} initialPost={active.post} initialMedia={active.media} initialDraft={active.recoveredDraft} initialRevision={active.recoveredRevision} onRecoveryRestored={active.recoveredDraft ? confirmRecovery : undefined} epoch={epoch} controlsRef={controls} locked={changing || exitBusy} onSaved={onSaved} onBack={() => void back()} />
+              <ArticleEditor key={active.key} initialPost={active.post} initialMedia={active.media} initialDraft={active.recoveredDraft} initialRevision={active.recoveredRevision} recoveredMediaDescriptors={active.recoveredMediaDescriptors} onRecoveryRestored={active.recoveredDraft ? confirmRecovery : undefined} epoch={epoch} controlsRef={controls} locked={changing || exitBusy} onSaved={onSaved} onBack={() => void back()} />
             </Suspense>
           ) : (
             <section className="editor-panel editor-empty">
@@ -273,12 +278,35 @@ function Workspace({ epoch, recovery, onRecoveryConsumed }) {
 
 export default function Admin() {
   const [session, setSession] = useState(null);
+  const sessionRef = useRef(session);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [recovery, setRecovery] = useState(null);
   const consumeRecovery = useCallback(() => { discardEditorDraft(); setRecovery(null); }, []);
 
   useEffect(() => {
+    sessionRef.current = session;
+  }, [session]);
+
+  useEffect(() => {
+    const guardRecovery = (event) => {
+      if (!hasEditorDraft()) return;
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    const guardLoginNavigation = (event) => {
+      if (sessionRef.current || !hasEditorDraft()) return;
+      const link = event.target instanceof Element && event.target.closest('nav a[href], body > footer a[href], #root > div > footer a[href], .editor-surface a[href]');
+      if (!link || link.target === '_blank' || event.defaultPrevented) return;
+      if (!window.confirm('Há um rascunho por recuperar. Quer sair e descartá-lo?')) {
+        event.preventDefault();
+        event.stopPropagation();
+      } else {
+        discardEditorDraft();
+      }
+    };
+    window.addEventListener('beforeunload', guardRecovery);
+    document.addEventListener('click', guardLoginNavigation, true);
     const controller = new AbortController();
     async function readSession() {
       try {
@@ -300,7 +328,7 @@ export default function Admin() {
       if (reason === 'login' && !getSessionState()) void readSession();
     });
     void readSession();
-    return () => { controller.abort(); unsubscribe(); };
+    return () => { controller.abort(); unsubscribe(); window.removeEventListener('beforeunload', guardRecovery); document.removeEventListener('click', guardLoginNavigation, true); };
   }, []);
 
   return (

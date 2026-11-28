@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { validateDraft } from '../src/blog/content-validate.js';
+import { isPublicReleaseId } from '../src/blog/release-id.js';
 
 const RELEASE_KEYS = new Set(['schemaVersion', 'releaseId', 'posts']);
 const POST_KEYS = new Set(['id', 'slug', 'title', 'excerpt', 'document', 'coverMedia', 'media', 'serviceId', 'publishedAt', 'modifiedAt']);
@@ -106,7 +107,7 @@ function validatePost(post, publicStorageOrigin) {
 }
 function parseRelease(envelope, rawStorageOrigin) {
   assertObject(envelope, 'release envelope');
-  if (typeof envelope.releaseId !== 'string' || !UUID.test(envelope.releaseId)
+  if (!isPublicReleaseId(envelope.releaseId)
       || typeof envelope.payload !== 'string' || typeof envelope.digest !== 'string' || !SHA256.test(envelope.digest)) fail('release envelope is invalid');
   if (createHash('sha256').update(envelope.payload, 'utf8').digest('hex') !== envelope.digest) fail('stored payload digest does not match the exact payload text');
   let payload;

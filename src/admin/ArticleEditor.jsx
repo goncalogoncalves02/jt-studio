@@ -1,4 +1,4 @@
-import { useEffect, useImperativeHandle, useState } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { FaBold, FaItalic, FaLink, FaListOl, FaListUl, FaImage } from 'react-icons/fa6';
@@ -95,10 +95,11 @@ function Toolbar({ editor, onLink, onImage }) {
   );
 }
 
-export default function ArticleEditor({ initialPost, initialMedia, initialDraft, initialRevision, onRecoveryRestored, epoch, controlsRef, onSaved, onBack, locked }) {
-  const work = useEditorDraft(initialPost, epoch, onSaved, initialDraft, initialRevision, onRecoveryRestored);
+export default function ArticleEditor({ initialPost, initialMedia, initialDraft, initialRevision, recoveredMediaDescriptors = [], onRecoveryRestored, epoch, controlsRef, onSaved, onBack, locked }) {
+  const [media, setMedia] = useState(() => new Map([...recoveredMediaDescriptors, ...initialMedia].map((item) => [item.id, previewMedia(item)])));
+  const mediaRef = useRef(media);
+  const work = useEditorDraft(initialPost, epoch, onSaved, initialDraft, initialRevision, onRecoveryRestored, mediaRef);
   const { draft, post, update, saveState, saveError } = work;
-  const [media, setMedia] = useState(() => new Map(initialMedia.map((item) => [item.id, previewMedia(item)])));
   const [autoSlug, setAutoSlug] = useState(!initialPost?.slug);
   const [panel, setPanel] = useState(null);
   const [newImage, setNewImage] = useState(null);
@@ -109,6 +110,8 @@ export default function ArticleEditor({ initialPost, initialMedia, initialDraft,
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [remote, setRemote] = useState(null);
+
+  useEffect(() => { mediaRef.current = media; }, [media]);
 
   const editor = useEditor({
     extensions: [starter, ImageNode],
@@ -156,7 +159,9 @@ export default function ArticleEditor({ initialPost, initialMedia, initialDraft,
 
   function rememberImage(image) {
     const prepared = previewMedia(image);
-    setMedia((previous) => new Map(previous).set(prepared.id, prepared));
+    const next = new Map(mediaRef.current).set(prepared.id, prepared);
+    mediaRef.current = next;
+    setMedia(next);
     if (panel === 'cover') update({ coverMediaId: prepared.id });
     else setNewImage(prepared);
   }

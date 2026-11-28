@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { writePublicFiles } from '../../scripts/public-files.mjs';
+import { createPublicPageData, publicRoutePaths, writePublicFiles } from '../../scripts/public-files.mjs';
 
 const releaseId = '00000000-0000-4000-8000-000000000006';
 const publicVariant = {
@@ -34,6 +34,23 @@ function release(posts = [post()]) {
   const payload = JSON.stringify({ schemaVersion: 1, releaseId, posts });
   return { releaseId, digest: createHash('sha256').update(payload, 'utf8').digest('hex'), payload };
 }
+
+test('the reserved empty-release seed flows through public manifest and page data without relaxing article ids', async () => {
+  const seed = '00000000-0000-0000-0000-000000000001';
+  const payload = JSON.stringify({ schemaVersion: 1, releaseId: seed, posts: [] });
+  const envelope = { releaseId: seed, payload, digest: createHash('sha256').update(payload, 'utf8').digest('hex') };
+  assert.deepEqual(publicRoutePaths(envelope, 'https://project.supabase.co'), []);
+  assert.equal(createPublicPageData(envelope, '/blog', 'https://project.supabase.co').releaseId, seed);
+  await withOutput(async (outDir) => {
+    const manifest = await writePublicFiles(envelope, outDir, { deployId: 'local-fixture', publicStorageOrigin: 'https://project.supabase.co' });
+    assert.equal(manifest.releaseId, seed);
+  });
+  const invalidPost = post({ id: seed });
+  const invalidPayload = JSON.stringify({ schemaVersion: 1, releaseId: seed, posts: [invalidPost] });
+  await assert.rejects(writePublicFiles({ releaseId: seed, payload: invalidPayload, digest: createHash('sha256').update(invalidPayload, 'utf8').digest('hex') }, 'unused', {
+    deployId: 'test', publicStorageOrigin: 'https://project.supabase.co',
+  }), /post id is invalid/u);
+});
 
 async function withOutput(run) {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'jt-public-files-'));

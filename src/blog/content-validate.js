@@ -164,6 +164,21 @@ function normalizeDocument(document) {
   };
 }
 
+export function referencedDraftMediaIds(draft) {
+  const mediaIds = new Set();
+  if (typeof draft?.coverMediaId === 'string') mediaIds.add(draft.coverMediaId);
+  const pending = [draft?.document];
+  const visited = new WeakSet();
+  while (pending.length) {
+    const node = pending.pop();
+    if (!node || typeof node !== 'object' || visited.has(node)) continue;
+    visited.add(node);
+    if (node.type === 'image' && typeof node.attrs?.mediaId === 'string') mediaIds.add(node.attrs.mediaId);
+    if (Array.isArray(node.content)) pending.push(...node.content);
+  }
+  return mediaIds;
+}
+
 export function validateDraft(input) {
   assertObject(input, 'draft');
   assertKeys(input, DRAFT_KEYS, 'draft');
