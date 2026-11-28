@@ -309,23 +309,26 @@ export default function Admin() {
     document.addEventListener('click', guardLoginNavigation, true);
     const controller = new AbortController();
     async function readSession() {
+      const readEpoch = sessionEpoch();
       try {
         const current = await getSession({ signal: controller.signal });
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && readEpoch === sessionEpoch()) {
           setSession(current);
           setRecovery(current ? takeEditorDraft(current.user.id) : null);
         }
       } catch {
-        if (!controller.signal.aborted) setError('Não foi possível verificar a sessão.');
+        if (!controller.signal.aborted && readEpoch === sessionEpoch()) setError('Não foi possível verificar a sessão.');
       } finally {
-        if (!controller.signal.aborted) setLoading(false);
+        if (!controller.signal.aborted && readEpoch === sessionEpoch()) setLoading(false);
       }
     }
     const unsubscribe = subscribeSession(({ reason }) => {
-      setSession(getSessionState());
-      if (reason === 'logout' || reason === 'invalidated') { discardEditorDraft(); setRecovery(null); }
-      if (reason === 'reauth-required') setRecovery(null);
-      if (reason === 'login' && !getSessionState()) void readSession();
+      const current = getSessionState();
+      setSession(current);
+      if (reason === 'logout' || reason === 'invalidated') { discardEditorDraft(); setRecovery(null); setLoading(false); }
+      if (reason === 'reauth-required') { setRecovery(null); setLoading(false); }
+      if (reason === 'login' && current) setLoading(false);
+      if (reason === 'login' && !current) void readSession();
     });
     void readSession();
     return () => { controller.abort(); unsubscribe(); window.removeEventListener('beforeunload', guardRecovery); document.removeEventListener('click', guardLoginNavigation, true); };

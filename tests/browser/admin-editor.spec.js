@@ -36,9 +36,17 @@ async function setup(page, initialUserId = id, initiallyLoggedIn = true, initial
   let loggedIn = initiallyLoggedIn;
   let expireNextRead = false;
   let holdNextRead = false;
+  let holdNextSessionRead = false;
   let releaseHeldRead;
+  const releaseHeldSessionReads = [];
+  let heldSessionReadCount = 0;
+  const heldSessionReadWaiters = [];
   let markHeldRead;
   const heldReadStarted = new Promise(resolve => { markHeldRead = resolve; });
+  function waitForHeldSessionReads(count) {
+    if (heldSessionReadCount >= count) return Promise.resolve();
+    return new Promise(resolve => heldSessionReadWaiters.push({ count, resolve }));
+  }
   const status = { requestId: id, releaseId: id };
   await page.route(/^https?:\/\/(?!127\.0\.0\.1:4173(?:\/|$))/u, (route) => route.abort());
   await page.route('**/api/admin/**', async (route) => {
@@ -47,6 +55,15 @@ async function setup(page, initialUserId = id, initiallyLoggedIn = true, initial
     const reply = (json) => route.fulfill({ json });
     switch (url.pathname) {
       case '/api/admin/session':
+        if (method === 'GET' && holdNextSessionRead) {
+          holdNextSessionRead = false;
+          const readIndex = heldSessionReadCount++;
+          heldSessionReadWaiters.splice(0).forEach(waiter => {
+            if (heldSessionReadCount >= waiter.count) waiter.resolve();
+            else heldSessionReadWaiters.push(waiter);
+          });
+          await new Promise(resolve => { releaseHeldSessionReads[readIndex] = resolve; });
+        }
         if (method === 'GET' && !loggedIn) return route.fulfill({ status: 401, json: { error: { code: 'BLOG_AUTH_REQUIRED' } } });
         if (method === 'POST') loggedIn = true;
         return reply({ user: { id: currentUserId }, csrfToken: 'fixture-csrf-token', expiresAt: '2026-12-24T12:00:00Z' });
@@ -99,7 +116,7 @@ async function setup(page, initialUserId = id, initiallyLoggedIn = true, initial
       default: return route.fulfill({ status: 404, json: {} });
     }
   });
-  return { writes, expectedRevisions, savedIds, completedMedia, getPostReads: () => postReads, waitForHeldRead: () => heldReadStarted, holdNextRead: () => { holdNextRead = true; }, releaseRead: () => releaseHeldRead?.(), getConfirms: () => confirms, publish: () => { allowLive = true; }, expireNextWrite: () => { expireNextWrite = true; }, expireNextRead: () => { expireNextRead = true; }, setRevision: value => { currentRevision = value; }, setUser: value => { currentUserId = value; } };
+  return { writes, expectedRevisions, savedIds, completedMedia, getPostReads: () => postReads, waitForHeldRead: () => heldReadStarted, holdNextRead: () => { holdNextRead = true; }, releaseRead: () => releaseHeldRead?.(), waitForHeldSessionRead: (count = 1) => waitForHeldSessionReads(count), holdNextSessionRead: () => { holdNextSessionRead = true; }, releaseSessionRead: (index = 0) => releaseHeldSessionReads[index]?.(), getConfirms: () => confirms, publish: () => { allowLive = true; }, expireNextWrite: () => { expireNextWrite = true; }, expireNextRead: () => { expireNextRead = true; }, setRevision: value => { currentRevision = value; }, setUser: value => { currentUserId = value; } };
 }
 
 for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }]) {
@@ -368,6 +385,80 @@ test('same-owner login from another tab keeps a dirty draft in memory through a 
   await expect(page.getByRole('status').filter({ hasText: 'Alterações por guardar' })).toBeVisible();
   await page.waitForTimeout(900);
   expect(state.writes).toHaveLength(0);
+});
+
+test('a stale cross-tab session read cannot overwrite a locally restored draft', async ({ page, context }) => {
+  const state = await setup(page);
+  await page.goto('/admin');
+  await page.getByRole('button', { name: post.title, exact: false }).click();
+  const title = page.getByRole('textbox', { name: 'Título', exact: true });
+
+  const otherTab = await context.newPage();
+  await setup(otherTab, id, false);
+  await otherTab.route('**/api/admin/session', (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ status: 503, json: { error: { code: 'BLOG_AUTH_UNAVAILABLE' } } });
+    return route.fallback();
+  });
+  await otherTab.goto('/admin');
+  await otherTab.getByLabel('Email').fill('editor@example.test');
+  await otherTab.getByLabel('Palavra-passe').fill('fixture-password');
+  state.holdNextSessionRead();
+  await title.fill('Rascunho conservado após login concorrente');
+  await otherTab.getByRole('button', { name: 'Iniciar sessão' }).click();
+  await state.waitForHeldSessionRead();
+  await expect(page.getByRole('heading', { name: 'Entrar' })).toBeVisible();
+
+  await page.getByLabel('Email').fill('editor@example.test');
+  await page.getByLabel('Palavra-passe').fill('fixture-password');
+  await page.getByRole('button', { name: 'Iniciar sessão' }).click();
+  await expect(page.getByRole('textbox', { name: 'Título', exact: true })).toHaveValue('Rascunho conservado após login concorrente');
+  await expect(page.getByRole('status').filter({ hasText: 'Alterações por guardar' })).toBeVisible();
+  const staleSessionResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/admin/session' && response.request().method() === 'GET');
+  state.releaseSessionRead();
+  await staleSessionResponse;
+  await page.waitForTimeout(50);
+  await expect(page.getByRole('textbox', { name: 'Título', exact: true })).toHaveValue('Rascunho conservado após login concorrente');
+  await page.waitForTimeout(900);
+  await expect(page.getByRole('textbox', { name: 'Título', exact: true })).toHaveValue('Rascunho conservado após login concorrente');
+  expect(state.writes).toHaveLength(0);
+});
+
+test('the latest of two cross-tab session reads stays active when responses arrive in reverse order', async ({ page, context }) => {
+  const state = await setup(page);
+  await page.goto('/admin');
+  await page.getByRole('button', { name: post.title, exact: false }).click();
+  const title = page.getByRole('textbox', { name: 'Título', exact: true });
+  const loginTabs = await Promise.all([context.newPage(), context.newPage()]);
+  for (const [index, tab] of loginTabs.entries()) {
+    await setup(tab, id, false);
+    await tab.route('**/api/admin/session', (route) => {
+      if (route.request().method() === 'GET') return route.fulfill({ status: 503, json: { error: { code: 'BLOG_AUTH_UNAVAILABLE' } } });
+      return route.fallback();
+    });
+    await tab.goto('/admin');
+    await tab.getByLabel('Email').fill(`editor${index}@example.test`);
+    await tab.getByLabel('Palavra-passe').fill('fixture-password');
+  }
+  await title.fill('Rascunho mantido pela sessão mais recente');
+  state.holdNextSessionRead();
+  await loginTabs[0].getByRole('button', { name: 'Iniciar sessão' }).click();
+  await state.waitForHeldSessionRead(1);
+  state.holdNextSessionRead();
+  await loginTabs[1].getByRole('button', { name: 'Iniciar sessão' }).click();
+  await state.waitForHeldSessionRead(2);
+
+  const latestResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/admin/session' && response.request().method() === 'GET');
+  state.releaseSessionRead(1);
+  await latestResponse;
+  await expect(title).toHaveValue('Rascunho mantido pela sessão mais recente');
+  const olderResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/admin/session' && response.request().method() === 'GET');
+  state.releaseSessionRead(0);
+  await olderResponse;
+  await page.waitForTimeout(50);
+  await expect(title).toHaveValue('Rascunho mantido pela sessão mais recente');
+  await page.waitForTimeout(900);
+  expect(state.writes).toHaveLength(0);
+  await Promise.all(loginTabs.map(tab => tab.close()));
 });
 
 test('same-owner reauth restores new cover and inline media from in-memory dimensions only', async ({ page }) => {
