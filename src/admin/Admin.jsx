@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom';
 import { FaArrowRight, FaFeatherPointed, FaPlus } from 'react-icons/fa6';
 import { adminFetch, getSession, login, logout, subscribeSession } from './api.js';
-import { getSessionState, sessionEpoch } from './session.js';
+import { discardEditorDraft, getSessionState, sessionEpoch, takeEditorDraft } from './session.js';
 import PublicationReview from './PublicationReview.jsx';
 import './admin.css';
 
@@ -52,14 +52,17 @@ function describePost(post) {
   return 'Rascunho';
 }
 
-function Workspace({ epoch }) {
+function Workspace({ epoch, recovery, onRecoveryConsumed }) {
   const [listing, setListing] = useState({ posts: [], hasNext: false });
   const [page, setPage] = useState(1);
   const [listStatus, setListStatus] = useState('loading');
-  const [active, setActive] = useState(null);
+  const [active, setActive] = useState(() => recovery && !recovery.postId
+    ? { key: 'new', visibleId: 'new', post: null, media: [], recoveredDraft: recovery.draft, recoveredRevision: recovery.revision } : null);
   const [review, setReview] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [error, setError] = useState('');
+  const [recoveryFailed, setRecoveryFailed] = useState(false);
+  const [recoveryRetry, setRecoveryRetry] = useState(0);
   const [changing, setChanging] = useState(false);
   const [exitBusy, setExitBusy] = useState(false);
   const [pendingPublication, setPendingPublication] = useState(false);
@@ -67,6 +70,8 @@ function Workspace({ epoch }) {
   const editorFocus = useRef(null);
   const primaryAction = useRef(null);
   const reviewButton = useRef(null);
+  const recoveryLoad = useRef(0);
+  const confirmRecovery = useCallback(() => { setRecoveryFailed(false); onRecoveryConsumed(); }, [onRecoveryConsumed]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -85,17 +90,35 @@ function Workspace({ epoch }) {
   }, [epoch, review]);
 
   useEffect(() => {
+    if (!recovery || !recovery.postId) return;
+    const loadId = ++recoveryLoad.current;
+    let activeRequest = true;
+    adminFetch('/api/admin/posts?id=' + encodeURIComponent(recovery.postId), {}, { epoch })
+      .then(details => {
+        if (activeRequest && recoveryLoad.current === loadId) {
+          setActive({ key: recovery.postId, visibleId: recovery.postId, ...details, recoveredDraft: recovery.draft, recoveredRevision: recovery.revision });
+          setRecoveryFailed(false);
+        }
+      })
+      .catch(() => { if (activeRequest && recoveryLoad.current === loadId) setRecoveryFailed(true); });
+    return () => { activeRequest = false; };
+  }, [epoch, recovery, recoveryRetry, onRecoveryConsumed]);
+
+  useEffect(() => {
     const followLink = (event) => {
       const link = event.target instanceof Element && event.target.closest('nav a[href], body > footer a[href], #root > div > footer a[href]');
-      if (!link || !controls.current?.dirty || link.target === '_blank' || event.defaultPrevented) return;
-      if (!window.confirm('Há alterações por guardar. Quer sair do painel?')) {
+      if (!link || (!controls.current?.dirty && !recovery) || link.target === '_blank' || event.defaultPrevented) return;
+      const message = recovery && !controls.current?.dirty
+        ? 'O rascunho recuperado ainda não foi reaberto. Quer sair e descartá-lo?'
+        : 'Há alterações por guardar. Quer sair do painel?';
+      if (!window.confirm(message)) {
         event.preventDefault();
         event.stopPropagation();
       }
     };
     document.addEventListener('click', followLink, true);
     return () => document.removeEventListener('click', followLink, true);
-  }, []);
+  }, [recovery]);
 
   const onSaved = useCallback((post) => {
     const summary = {
@@ -123,6 +146,9 @@ function Workspace({ epoch }) {
 
   async function choose(id) {
     if (changing || active?.visibleId === id) return;
+    if (recovery && !window.confirm('O texto recuperado ainda não foi reaberto. Quer descartá-lo e mudar de artigo?')) return;
+    recoveryLoad.current += 1;
+    if (recovery) { setRecoveryFailed(false); onRecoveryConsumed(); }
     setChanging(true);
     setError('');
     try {
@@ -139,6 +165,9 @@ function Workspace({ epoch }) {
 
   async function showReview() {
     if (changing || review) return;
+    if (recovery && !window.confirm('O texto recuperado ainda não foi reaberto. Quer descartá-lo e continuar?')) return;
+    recoveryLoad.current += 1;
+    if (recovery) { setRecoveryFailed(false); onRecoveryConsumed(); }
     setChanging(true);
     try {
       if (!await canLeave()) return;
@@ -149,6 +178,9 @@ function Workspace({ epoch }) {
   }
 
   async function back() {
+    if (recovery && !window.confirm('O texto recuperado ainda não foi reaberto. Quer descartá-lo e continuar?')) return;
+    recoveryLoad.current += 1;
+    if (recovery) { setRecoveryFailed(false); onRecoveryConsumed(); }
     if (!await canLeave()) return;
     setActive(null);
     setReview(false);
@@ -218,13 +250,19 @@ function Workspace({ epoch }) {
             <PublicationReview epoch={epoch} onOnline={onOnline} />
           </> : active ? (
             <Suspense fallback={<p className="editor-panel" role="status">A carregar o editor…</p>}>
-              <ArticleEditor key={active.key} initialPost={active.post} initialMedia={active.media} epoch={epoch} controlsRef={controls} locked={changing || exitBusy} onSaved={onSaved} onBack={() => void back()} />
+              <ArticleEditor key={active.key} initialPost={active.post} initialMedia={active.media} initialDraft={active.recoveredDraft} initialRevision={active.recoveredRevision} onRecoveryRestored={active.recoveredDraft ? confirmRecovery : undefined} epoch={epoch} controlsRef={controls} locked={changing || exitBusy} onSaved={onSaved} onBack={() => void back()} />
             </Suspense>
           ) : (
             <section className="editor-panel editor-empty">
               <span className="editor-empty-icon"><FaFeatherPointed aria-hidden /></span>
-              <h2>Comece a escrever</h2>
-              <p>Abra um artigo para continuar a edição ou crie um novo.</p>
+              {recoveryFailed ? <>
+                <h2>Rascunho temporário</h2>
+                <p>Não foi possível reabrir o artigo. O texto continua nesta sessão.</p>
+                <button type="button" className="editor-button" onClick={() => setRecoveryRetry(value => value + 1)}>Tentar recuperar rascunho</button>
+              </> : <>
+                <h2>Comece a escrever</h2>
+                <p>Abra um artigo para continuar a edição ou crie um novo.</p>
+              </>}
             </section>
           )}
         </div>
@@ -237,13 +275,18 @@ export default function Admin() {
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [recovery, setRecovery] = useState(null);
+  const consumeRecovery = useCallback(() => { discardEditorDraft(); setRecovery(null); }, []);
 
   useEffect(() => {
     const controller = new AbortController();
     async function readSession() {
       try {
         const current = await getSession({ signal: controller.signal });
-        if (!controller.signal.aborted) setSession(current);
+        if (!controller.signal.aborted) {
+          setSession(current);
+          setRecovery(current ? takeEditorDraft(current.user.id) : null);
+        }
       } catch {
         if (!controller.signal.aborted) setError('Não foi possível verificar a sessão.');
       } finally {
@@ -252,6 +295,8 @@ export default function Admin() {
     }
     const unsubscribe = subscribeSession(({ reason }) => {
       setSession(getSessionState());
+      if (reason === 'logout' || reason === 'invalidated') { discardEditorDraft(); setRecovery(null); }
+      if (reason === 'reauth-required') setRecovery(null);
       if (reason === 'login' && !getSessionState()) void readSession();
     });
     void readSession();
@@ -262,8 +307,8 @@ export default function Admin() {
     <section className="editor-surface">
       <div className="editor-container">
         {loading ? <div className="editor-workspace-head"><h1>Painel editorial</h1><p role="status">A verificar a sessão…</p></div>
-          : session ? <Workspace key={sessionEpoch()} epoch={sessionEpoch()} />
-            : <Login onLogin={setSession} error={error} />}
+          : session ? <Workspace key={sessionEpoch()} epoch={sessionEpoch()} recovery={recovery} onRecoveryConsumed={consumeRecovery} />
+            : <Login onLogin={next => { setRecovery(takeEditorDraft(next.user.id)); setSession(next); }} error={error} />}
       </div>
     </section>
   );

@@ -18,7 +18,7 @@ function assertHttpsOrigin(value, label) {
   let parsed;
   try { parsed = new URL(value); } catch { throw new Error(`${label} is invalid.`); }
   if (parsed.protocol !== 'https:' || !parsed.hostname || parsed.username || parsed.password
-      || !['', '/'].includes(parsed.pathname) || parsed.search || parsed.hash
+      || parsed.pathname !== '/' || parsed.search || parsed.hash || parsed.origin !== value
       || ['localhost', '127.0.0.1', '::1'].includes(parsed.hostname)) {
     throw new Error(`${label} must be an explicit non-loopback HTTPS origin.`);
   }
@@ -76,8 +76,11 @@ function readProductionBuildEnv(env = process.env) {
   if (typeof env.DEPLOY_ID !== 'string' || !DEPLOY_ID_PATTERN.test(env.DEPLOY_ID)) {
     throw new Error('Production build requires a valid DEPLOY_ID.');
   }
-  if (typeof env.BLOG_NETLIFY_SITE_ID === 'string' && env.BLOG_NETLIFY_SITE_ID.length > 0
-      && env.SITE_ID !== env.BLOG_NETLIFY_SITE_ID) {
+  if (typeof env.BLOG_NETLIFY_SITE_ID !== 'string' || !/^[A-Za-z0-9._-]{3,128}$/u.test(env.BLOG_NETLIFY_SITE_ID)
+      || typeof env.BLOG_NETLIFY_API_TOKEN !== 'string' || env.BLOG_NETLIFY_API_TOKEN.trim().length < 8) {
+    throw new Error('Production build requires Netlify site reconciliation configuration.');
+  }
+  if (env.SITE_ID !== env.BLOG_NETLIFY_SITE_ID) {
     throw new Error('Production build SITE_ID does not match configured BLOG_NETLIFY_SITE_ID.');
   }
   const publicOrigin = assertHttpsOrigin(env.BLOG_PUBLIC_ORIGIN, 'BLOG_PUBLIC_ORIGIN');
@@ -113,36 +116,29 @@ export async function acquireBuild({ env = process.env, rpc, fetchImpl = fetch, 
   const buildEnv = readProductionBuildEnv(env);
   const hookPayload = parseIncomingHookBody(env);
   const callRpc = rpc ?? createBuildRpc(env, fetchImpl);
+  const client = netlifyClient ?? createNetlifyClient({
+    siteId: env.BLOG_NETLIFY_SITE_ID,
+    apiToken: env.BLOG_NETLIFY_API_TOKEN,
+    publicOrigin: buildEnv.publicOrigin,
+    fetchImpl,
+  });
 
   const activeCode = await callRpc('blog_build_active_code_slot');
   if (activeCode?.data?.active === true && activeCode.data.deployId !== buildEnv.deployId
       && Number.isSafeInteger(activeCode.data.generation)) {
-    const client = netlifyClient ?? (
-      typeof env.BLOG_NETLIFY_SITE_ID === 'string' && env.BLOG_NETLIFY_SITE_ID.length > 0
-      && typeof env.BLOG_NETLIFY_API_TOKEN === 'string' && env.BLOG_NETLIFY_API_TOKEN.length >= 8
-        ? createNetlifyClient({
-            siteId: env.BLOG_NETLIFY_SITE_ID,
-            apiToken: env.BLOG_NETLIFY_API_TOKEN,
-            publicOrigin: buildEnv.publicOrigin,
-            fetchImpl,
-          })
-        : null
-    );
-    if (client) {
-      const verification = await verifyDeployEvidence({
-        netlifyClient: client,
-        deployId: activeCode.data.deployId,
-        releaseId: activeCode.data.releaseId,
-        expectedDigest: activeCode.data.expectedDigest,
+    const verification = await verifyDeployEvidence({
+      netlifyClient: client,
+      deployId: activeCode.data.deployId,
+      releaseId: activeCode.data.releaseId,
+      expectedDigest: activeCode.data.expectedDigest,
+    });
+    if (verification.outcome === 'live' || verification.outcome === 'failed') {
+      await callRpc('blog_build_release_code_slot', {
+        p_deploy_id: activeCode.data.deployId,
+        p_generation: activeCode.data.generation,
+        p_outcome: verification.outcome === 'live' ? 'ready' : 'failed',
+        p_published_deploy_id: verification.publishedDeployId,
       });
-      if (verification.outcome === 'live' || verification.outcome === 'failed') {
-        await callRpc('blog_build_release_code_slot', {
-          p_deploy_id: activeCode.data.deployId,
-          p_generation: activeCode.data.generation,
-          p_outcome: verification.outcome === 'live' ? 'ready' : 'failed',
-          p_published_deploy_id: verification.publishedDeployId,
-        });
-      }
     }
   }
 

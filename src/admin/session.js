@@ -1,5 +1,7 @@
 let epoch = 0;
 let currentSession = null;
+let reauthUserId = null;
+let editorRecovery = null;
 const subscribers = new Set();
 const CHANNEL_NAME = 'jt-admin-session-v1';
 const LOCK_NAME = 'jt-admin-session-transport-v1';
@@ -7,6 +9,7 @@ const SESSION_REASONS = new Set(['login', 'logout', 'reauth-required', 'invalida
 let channel;
 
 function publish(type, reason, broadcast = true) {
+  if (reason === 'logout' || reason === 'invalidated') editorRecovery = null;
   if (broadcast) channel?.postMessage({ type, reason });
   for (const subscriber of subscribers) subscriber({ type, reason, epoch });
 }
@@ -20,6 +23,7 @@ function ensureChannel() {
     channel.addEventListener('message', (event) => {
       if (event.data?.type !== 'session-changed') return;
       const reason = SESSION_REASONS.has(event.data.reason) ? event.data.reason : 'reauth-required';
+      reauthUserId = reason === 'reauth-required' ? currentSession?.user?.id ?? null : null;
       epoch += 1;
       currentSession = null;
       publish('session-changed', reason, false);
@@ -41,6 +45,18 @@ export function initializeSessionCoordination() { return ensureChannel(); }
 export function sessionEpoch() { return epoch; }
 export function getSessionState() { return currentSession; }
 
+export function preserveEditorDraft(draft, postId, revision) {
+  if (reauthUserId && draft && typeof draft === 'object') editorRecovery = { userId: reauthUserId, postId: postId ?? null, revision: revision ?? 0, draft };
+}
+
+export function takeEditorDraft(userId) {
+  const recovery = editorRecovery;
+  if (recovery?.userId !== userId) { discardEditorDraft(); return null; }
+  return recovery;
+}
+
+export function discardEditorDraft() { editorRecovery = null; reauthUserId = null; }
+
 export function setSession(session, expectedEpoch = epoch) {
   if (typeof window !== 'undefined') ensureChannel();
   if (expectedEpoch !== epoch) return false;
@@ -51,6 +67,7 @@ export function setSession(session, expectedEpoch = epoch) {
 export function clearSession(expectedEpoch = epoch, reason = 'reauth-required') {
   if (expectedEpoch !== epoch) return false;
   if (!SESSION_REASONS.has(reason)) throw new TypeError('Session invalidation reason is invalid');
+  reauthUserId = reason === 'reauth-required' ? currentSession?.user?.id ?? null : null;
   epoch += 1;
   currentSession = null;
   publish('session-changed', reason);
@@ -111,6 +128,7 @@ export async function logout() {
     }
     epoch += 1;
     currentSession = null;
+    reauthUserId = null;
     publish('session-changed', 'logout');
     return true;
   });

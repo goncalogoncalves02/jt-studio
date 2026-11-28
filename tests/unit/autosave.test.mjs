@@ -65,3 +65,14 @@ test('disposal ignores in-flight completion and drops queued changes', async () 
   assert.deepEqual(sent, ['canal anterior']);
   assert.equal(states.length, prior);
 });
+
+test('restored draft is pending without autosaving until an explicit flush', async () => {
+  const sent = [];
+  const autosave = new AutosaveController({ save: async draft => sent.push(draft), onState() {} });
+  autosave.restore({ title: 'recovered' });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.deepEqual(sent, []);
+  assert.equal(await autosave.flush(), true);
+  assert.deepEqual(sent, [{ title: 'recovered' }]);
+  autosave.dispose();
+});

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { adminFetch } from './api.js';
-import { sessionEpoch, subscribeSession } from './session.js';
+import { preserveEditorDraft, sessionEpoch, subscribeSession } from './session.js';
 import { AutosaveController } from './autosave.js';
 
 export function draftFields(post = {}) {
@@ -14,19 +14,23 @@ export function draftFields(post = {}) {
   };
 }
 
-export function useEditorDraft(initialPost, epoch, onSaved) {
-  const [post, setPost] = useState(initialPost);
-  const [draft, setDraft] = useState(() => draftFields(initialPost ?? undefined));
-  const [saveState, setSaveState] = useState('idle');
+export function useEditorDraft(initialPost, epoch, onSaved, recoveredDraft, recoveredRevision, onRecoveryRestored) {
+  const originalPost = recoveredDraft && initialPost ? { ...initialPost, revision: recoveredRevision } : initialPost;
+  const [post, setPost] = useState(originalPost);
+  const [draft, setDraft] = useState(() => ({ ...draftFields(initialPost ?? undefined), ...recoveredDraft }));
+  const [saveState, setSaveState] = useState(recoveredDraft ? 'pending' : 'idle');
+  const saveStateRef = useRef(saveState);
   const [saveError, setSaveError] = useState(null);
   const draftRef = useRef(draft);
-  const postRef = useRef(initialPost);
+  const postRef = useRef(originalPost);
   const controller = useRef(null);
+  saveStateRef.current = saveState;
 
   useEffect(() => {
     const autosave = new AutosaveController({
       onState(state, error) {
         if (epoch !== sessionEpoch()) return;
+        saveStateRef.current = state;
         setSaveState(state);
         setSaveError(error?.code ?? null);
       },
@@ -46,14 +50,21 @@ export function useEditorDraft(initialPost, epoch, onSaved) {
         onSaved(saved);
       },
     });
+    if (recoveredDraft) autosave.restore({ ...draftRef.current });
     controller.current = autosave;
-    const unsubscribe = subscribeSession(() => autosave.dispose());
+    if (recoveredDraft) onRecoveryRestored?.();
+    const unsubscribe = subscribeSession(({ reason }) => {
+      if (reason === 'reauth-required' && ['pending', 'saving', 'error', 'conflict'].includes(saveStateRef.current)) {
+        preserveEditorDraft(draftRef.current, postRef.current?.id, postRef.current?.revision);
+      }
+      autosave.dispose();
+    });
     return () => {
       unsubscribe();
       autosave.dispose();
       controller.current = null;
     };
-  }, [epoch, onSaved]);
+  }, [epoch, onSaved, recoveredDraft, onRecoveryRestored]);
 
   function update(fields) {
     if (epoch !== sessionEpoch()) return;

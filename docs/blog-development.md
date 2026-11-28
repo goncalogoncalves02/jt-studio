@@ -37,11 +37,12 @@ index and one versioned JSON file per post. The public release manifest contains
 only releaseId, deployId, digest, and schema. Release SHA-256 validation covers the
 exact stored payload text; the build does not reserialize that payload to verify it.
 Task 8 adds confirmed-release sourcing via `scripts/production-release.mjs` (`npm run build` runs `node scripts/build-blog.mjs --mode production`, while `npm run build:legacy` preserves the pre-blog client build). Production builds require `CONTEXT=production`, `BRANCH=main`, `DEPLOY_ID`, matching
-`SITE_ID` and `BLOG_NETLIFY_SITE_ID`, `BLOG_PUBLIC_ORIGIN`, and
-`SUPABASE_URL`/`SUPABASE_SERVICE_ROLE_KEY`. Use `BLOG_PUBLIC_STORAGE_ORIGIN`
-when its HTTPS origin differs from `SUPABASE_URL`. Configure
-`BLOG_NETLIFY_API_TOKEN` for reconciliation in the production build and Functions.
-Keep privileged variables scoped to the server and the builds that need them.
+`SITE_ID` and `BLOG_NETLIFY_SITE_ID`, `BLOG_NETLIFY_API_TOKEN`,
+`BLOG_PUBLIC_ORIGIN`, and `SUPABASE_URL`/`SUPABASE_SERVICE_ROLE_KEY`. Netlify
+credentials are mandatory before slot reservation so the build can reconcile an
+active code deploy. Use `BLOG_PUBLIC_STORAGE_ORIGIN` when its HTTPS origin differs
+from `SUPABASE_URL`. Keep privileged variables scoped to the server and the builds
+that need them.
 
 ### Task 8 build-slot operation and recovery
 
@@ -55,6 +56,35 @@ A subsequent production build or editorial confirmation can reconcile a precedin
 code build. Missing production credentials or inconclusive provider evidence leave
 the existing reservation in place. An operator needs separate approval before
 repairing production state manually.
+
+#### Production build preflight and rollback limits
+
+Production builds require `BLOG_NETLIFY_SITE_ID`, `BLOG_NETLIFY_API_TOKEN`, and a
+matching Netlify `SITE_ID` before the first RPC that can reserve a build slot. The
+same persistent slot serializes code builds and editorial hooks. A local preflight
+can validate configuration without contacting Netlify. Integration rehearsal must
+use an isolated site and backend that cannot publish production. A static preview
+checks HTML and assets; it does not prove Functions, Sharp, Auth, PostgreSQL slot
+reservation, the published manifest, or the build hook. Test those paths only with
+real Functions and backend in the isolated environment; do not use the production
+hook.
+
+Reconciliation releases a slot only with positive evidence: a `ready` deploy, the
+site pointer published to that deploy, and a matching release/digest manifest; or
+a terminal provider failure with a different published deploy pointer. A `ready`
+deploy that is no longer published, a missing pointer, unknown deploy, ambiguous
+response, or timeout keeps the slot blocked. A later code build or editorial
+confirmation can reconcile the code-build slot. Editorial request reconciliation
+is a separate operation. Do not edit the slot or weaken release policy to unblock
+a build.
+
+Before any separately authorized rollback, verify the source deploy, active slot
+deploy ID and generation, and public release manifest. A rollback of the published
+pointer alone does not prove that the active deploy failed and does not release the
+slot. When a deploy remains `ready` but is no longer published and the provider
+cannot prove a terminal failure, automatic recovery is unsupported: preserve the
+reservation and request an explicitly authorized operational recovery after review
+of the Netlify state. Never mark this state failed by bypassing reconciliation.
 
 Run `npm run test:db -- build-slot` and
 `npm run test:e2e -- tests/e2e/publication.spec.js` against the task-owned local

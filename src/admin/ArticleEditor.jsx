@@ -91,8 +91,8 @@ function Toolbar({ editor, onLink, onImage }) {
   );
 }
 
-export default function ArticleEditor({ initialPost, initialMedia, epoch, controlsRef, onSaved, onBack, locked }) {
-  const work = useEditorDraft(initialPost, epoch, onSaved);
+export default function ArticleEditor({ initialPost, initialMedia, initialDraft, initialRevision, onRecoveryRestored, epoch, controlsRef, onSaved, onBack, locked }) {
+  const work = useEditorDraft(initialPost, epoch, onSaved, initialDraft, initialRevision, onRecoveryRestored);
   const { draft, post, update, saveState, saveError } = work;
   const [media, setMedia] = useState(() => new Map(initialMedia.map((item) => [item.id, previewMedia(item)])));
   const [autoSlug, setAutoSlug] = useState(!initialPost?.slug);

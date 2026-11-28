@@ -22,6 +22,12 @@ export class AutosaveController {
     this.#timer = setTimeout(() => void this.flush(), this.debounceMs);
   }
 
+  restore(draft) {
+    if (this.#disposed) return;
+    this.#latest = draft;
+    this.#pending = true;
+  }
+
   flush() {
     clearTimeout(this.#timer);
     if (this.#disposed || this.#blocked) return Promise.resolve(false);

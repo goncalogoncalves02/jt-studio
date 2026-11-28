@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AdminApiError, adminFetch } from '../../src/admin/api.js';
-import { clearSession, getSessionState, sessionEpoch, setSession, subscribeSession } from '../../src/admin/session.js';
+import { clearSession, getSessionState, preserveEditorDraft, sessionEpoch, setSession, subscribeSession, takeEditorDraft } from '../../src/admin/session.js';
 
 test('adminFetch never sends a mutation under a session that replaced its captured epoch while loading CSRF', async () => {
   const originalFetch = globalThis.fetch;
@@ -110,4 +110,20 @@ test('session invalidation emits a closed reason without publishing session cred
   assert.deepEqual(Object.keys(events.at(-1)).sort(), ['epoch', 'reason', 'type']);
   assert.throws(() => clearSession(sessionEpoch(), 'raw-token-value'), /reason is invalid/u);
   unsubscribe();
+});
+
+test('reauth retains only an in-memory editor draft for the same reauthenticated identity', () => {
+  const priorEpoch = sessionEpoch();
+  clearSession(priorEpoch, 'logout');
+  const capturedEpoch = sessionEpoch();
+  setSession({ user: { id: 'editor-user' }, csrfToken: 'csrf', expiresAt: 'later' }, capturedEpoch);
+  const unsubscribe = subscribeSession(({ reason }) => {
+    if (reason === 'reauth-required') preserveEditorDraft({ title: 'unsaved' }, 'post-1', 7);
+  });
+  clearSession(sessionEpoch(), 'reauth-required');
+  unsubscribe();
+  const snapshot = { userId: 'editor-user', postId: 'post-1', revision: 7, draft: { title: 'unsaved' } };
+  assert.deepEqual(takeEditorDraft('editor-user'), snapshot);
+  assert.deepEqual(takeEditorDraft('editor-user'), snapshot, 'snapshot remains available until the post is reopened');
+  assert.equal(takeEditorDraft('another-user'), null, 'another identity clears the protected snapshot');
 });

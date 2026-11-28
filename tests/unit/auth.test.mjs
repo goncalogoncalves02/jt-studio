@@ -213,6 +213,22 @@ test('configured owner mismatch fails login before creating an app session or co
   assert.equal(sessionCreated, false);
 });
 
+test('transient Auth verification failures remain retryable and never become invalid credentials', async () => {
+  const { login } = await import('../../server/blog/auth.mjs');
+  const userId = '3010b4ba-15c6-4826-a0df-e7f10fc3ca76';
+  const authSessionId = 'c74277a8-32af-4556-8c53-e46c596abdc9';
+  const expiresAt = 1_900_000_000;
+  const accessToken = `header.${Buffer.from(JSON.stringify({ sub: userId, session_id: authSessionId, exp: expiresAt })).toString('base64url')}.signature`;
+  const config = { supabaseUrl: 'http://127.0.0.1:54341', anonKey: 'anon-key-for-test', encryptionKey: key, appOrigin: 'https://editor.example.test', ownerId: userId, refreshBeforeSeconds: 120 };
+  const authClient = { auth: {
+    signInWithPassword: async () => ({ data: { user: { id: userId }, session: { access_token: accessToken, refresh_token: 'refresh-fixture', expires_at: expiresAt } }, error: null }),
+    getUser: async () => ({ data: null, error: Object.assign(new Error('temporarily unavailable'), { status: 503 }) }),
+  } };
+  await assert.rejects(login({ email: 'admin@example.test', password: 'controlled-fixture-password' }, new Request('https://editor.example.test/api/admin/session'), {
+    config, authClient, serviceClient: { rpc: async () => { throw new Error('must not create session'); } },
+  }), error => error.status === 503 && error.code === 'BLOG_AUTH_UNAVAILABLE');
+});
+
 test('configured owner mismatch fails closed before accepting a stored session for logout', async () => {
   const { requireAdmin } = await import('../../server/blog/auth.mjs');
   const userId = '3010b4ba-15c6-4826-a0df-e7f10fc3ca76';

@@ -43,6 +43,14 @@ function assertDeadline(signal) {
   if (signal?.aborted) throw signal.reason ?? new DOMException('Request deadline elapsed', 'TimeoutError');
 }
 
+function isTransientAuthFailure(error) {
+  return error instanceof TypeError || error?.status === 0 || error?.status >= 500;
+}
+
+function authUnavailable() {
+  return new BlogAuthError(503, 'BLOG_AUTH_UNAVAILABLE', 'The authentication service is temporarily unavailable.');
+}
+
 function validateKey(key) {
   const result = Buffer.isBuffer(key) ? Buffer.from(key) : (typeof key === 'string' && /^[a-f0-9]{64}$/iu.test(key) ? Buffer.from(key, 'hex') : null);
   if (!result || result.length !== 32) throw new TypeError('Session encryption key is invalid');
@@ -146,8 +154,12 @@ function expirationSeconds(tokens) { return tokens.expires_at; }
 
 async function verifiedAuthUser(config, tokens, suppliedClient, { signal, fetchImpl = fetch } = {}) {
   const authClient = suppliedClient ?? createAuthClient(config, undefined, createBoundedFetch(8_000, fetchImpl, signal));
-  const { data, error } = await authClient.auth.getUser(tokens.access_token);
+  let result;
+  try { result = await authClient.auth.getUser(tokens.access_token); }
+  catch (error) { if (isTransientAuthFailure(error)) throw authUnavailable(); throw error; }
+  const { data, error } = result;
   assertDeadline(signal);
+  if (error && isTransientAuthFailure(error)) throw authUnavailable();
   if (error || !data?.user?.id) throw new BlogAuthError(401);
   return data.user;
 }
@@ -220,7 +232,11 @@ export async function login({ email, password }, request, options = {}) {
     throw new BlogAuthError(400, 'BLOG_INVALID_INPUT', 'Email and password are required.');
   }
   const authClient = options.authClient ?? createAuthClient(config);
-  const { data, error } = await authClient.auth.signInWithPassword({ email, password });
+  let signIn;
+  try { signIn = await authClient.auth.signInWithPassword({ email, password }); }
+  catch (error) { if (isTransientAuthFailure(error)) throw authUnavailable(); throw error; }
+  const { data, error } = signIn;
+  if (error && isTransientAuthFailure(error)) throw authUnavailable();
   if (error || !data?.session || !data?.user?.id) {
     throw new BlogAuthError(403, 'BLOG_LOGIN_FAILED', 'Email or password is incorrect.');
   }
@@ -231,7 +247,8 @@ export async function login({ email, password }, request, options = {}) {
     const claims = assertSessionIdentity(user, tokens, data.user.id, tokenClaims(tokens.access_token)?.session_id);
     if (user.id !== config.ownerId) throw new BlogAuthError(403, 'BLOG_LOGIN_FAILED');
     if (claims.exp !== tokens.expires_at) throw new BlogAuthError(403, 'BLOG_LOGIN_FAILED');
-  } catch {
+  } catch (error) {
+    if (error?.code === 'BLOG_AUTH_UNAVAILABLE') throw error;
     throw new BlogAuthError(403, 'BLOG_LOGIN_FAILED', 'Email or password is incorrect.');
   }
 

@@ -36,6 +36,9 @@ function baseBuildEnv(extra = {}) {
     CONTEXT: 'production',
     BRANCH: 'main',
     BLOG_PUBLIC_ORIGIN: publicOrigin,
+    BLOG_NETLIFY_SITE_ID: siteId,
+    BLOG_NETLIFY_API_TOKEN: 'fixture-netlify-token',
+    SITE_ID: siteId,
     ...extra,
   };
 }
@@ -107,10 +110,17 @@ test('acquireBuild rejects non-production contexts, non-main branches, missing D
     acquireBuild({ env: baseBuildEnv({ BLOG_NETLIFY_SITE_ID: siteId, SITE_ID: 'wrong-site' }), rpc: async () => ({}) }),
     /SITE_ID/i,
   );
+  for (const missing of [{ BLOG_NETLIFY_SITE_ID: '' }, { BLOG_NETLIFY_API_TOKEN: '' }]) {
+    let rpcCalls = 0;
+    await assert.rejects(acquireBuild({ env: baseBuildEnv(missing), rpc: async () => { rpcCalls += 1; return {}; } }), /Netlify.*reconciliation/i);
+    assert.equal(rpcCalls, 0, 'Netlify reconciliation is checked before reserving a build slot');
+  }
   await assert.rejects(
     acquireBuild({ env: baseBuildEnv({ SUPABASE_URL: 'http://127.0.0.1:54341' }), rpc: async () => ({}) }),
     /origin/i,
   );
+  await assert.rejects(acquireBuild({ env: baseBuildEnv({ BLOG_PUBLIC_ORIGIN: `${publicOrigin}/` }), rpc: async () => ({}) }), /origin/i);
+  await assert.rejects(acquireBuild({ env: baseBuildEnv({ BLOG_NETLIFY_SITE_ID: 'x', SITE_ID: 'x' }), rpc: async () => ({}) }), /reconciliation/i);
 });
 
 test('acquireBuild claims slot before returning digest-verified immutable release and assertBuildCurrent fences completion', async () => {

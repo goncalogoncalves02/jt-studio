@@ -88,7 +88,8 @@
 .editor-composer { border: 1px solid #a99b8d; border-radius: .5rem; background: white; }
 .editor-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .15rem; padding: .25rem; border-bottom: 1px solid var(--line); background: #f5eee4; border-radius: .5rem .5rem 0 0; }
 .editor-tool { display: inline-grid; place-content: center; width: 44px; height: 44px; border-radius: .35rem; color: var(--ink); cursor: pointer; }
-.editor-tool[aria-pressed="true"], .editor-tool:hover { color: var(--rose-deep); background: var(--cream-2); }
+.editor-tool[aria-pressed="true"] { color: var(--rose-deep); background: var(--cream-2); box-shadow: inset 0 -3px var(--rose-deep); }
+.editor-tool:hover:not([aria-pressed="true"]) { color: var(--rose-deep); background: var(--cream-2); }
 .editor-writing {
   min-height: 15rem; padding: 1rem; color: var(--ink); font-size: 1rem; font-weight: 400;
   line-height: 1.65; overflow-wrap: anywhere; white-space: pre-wrap; border-radius: 0 0 .5rem .5rem;
