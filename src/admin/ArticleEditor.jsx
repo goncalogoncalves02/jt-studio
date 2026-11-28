@@ -45,7 +45,11 @@ function documentForSave(node) {
         ? { type: 'link', attrs: { href: mark.attrs.href } } : { type: mark.type }) }),
     };
   }
-  if (node.type === 'image') return { type: 'image', attrs: node.attrs };
+  if (node.type === 'image') {
+    const attrs = { ...node.attrs };
+    if (attrs.width == null) delete attrs.width;
+    return { type: 'image', attrs };
+  }
   if (node.type === 'hardBreak') return { type: 'hardBreak' };
   return {
     type: node.type, ...(node.type === 'heading' && { attrs: { level: node.attrs.level } }),
@@ -111,7 +115,10 @@ export default function ArticleEditor({ initialPost, initialMedia, initialDraft,
     immediatelyRender: false,
     content: draft.document.content.length ? draft.document : { type: 'doc', content: [{ type: 'paragraph' }] },
     editorProps: { attributes: { role: 'textbox', 'aria-label': 'Corpo do artigo', 'aria-multiline': 'true', class: 'public-article-content editor-writing' } },
-    onUpdate: ({ editor: source }) => update({ document: documentForSave(source.getJSON()) }),
+    onUpdate: ({ editor: source }) => {
+      const document = documentForSave(source.getJSON());
+      update({ document: { ...document, ...(draft.document.attrs ? { attrs: draft.document.attrs } : {}) } });
+    },
   });
 
   useEffect(() => { editor?.setEditable(!busy && !locked, false); }, [editor, busy, locked]);
@@ -241,6 +248,14 @@ export default function ArticleEditor({ initialPost, initialMedia, initialDraft,
           <button type="button" className="editor-button" onClick={() => { setError(''); setPanel(panel === 'cover' ? null : 'cover'); }}>{cover ? 'Trocar capa' : 'Adicionar capa'}</button>
           {cover && <button type="button" className="editor-button" onClick={() => update({ coverMediaId: null })}>Remover capa</button>}
         </div>
+        {cover && <div className="editor-cover-width-preview"><PublicImageFigure media={cover} alt="" displayWidth={draft.document.attrs?.coverWidth} className="editor-cover-width-image" /></div>}
+        {cover && <label className="editor-cover-width">Largura da capa
+          <input type="range" min="25" max="100" step="5" value={draft.document.attrs?.coverWidth ?? 100} aria-valuetext={`${draft.document.attrs?.coverWidth ?? 100}%`} onChange={(event) => {
+            const coverWidth = Number(event.target.value);
+            update({ document: { ...draft.document, attrs: { coverWidth } } });
+          }} />
+          <output>{draft.document.attrs?.coverWidth ?? 100}%</output>
+        </label>}
         {panel === 'cover' && <MediaPicker onComplete={(image) => { rememberImage(image); setPanel(null); }} />}
       </fieldset>
       <footer className="editor-document-actions">
@@ -267,7 +282,7 @@ function Preview({ draft, media, cover }) {
       <p className="editor-kicker">PRÉ-VISUALIZAÇÃO</p>
       <h3>{draft.title || 'Artigo sem título'}</h3>
       <p>{draft.excerpt}</p>
-      {cover && <PublicImageFigure media={cover} alt="" figure />}
+      {cover && <PublicImageFigure media={cover} alt="" displayWidth={draft.document.attrs?.coverWidth} figure />}
       {content}
     </article>
   );

@@ -62,6 +62,31 @@ test('validateDraft keeps incomplete work saveable and returns a normalized draf
   });
 });
 
+test('DocumentV1 accepts optional cover and per-occurrence image widths with legacy defaults', () => {
+  const draft = validator.validateDraft({
+    document: { type: 'doc', attrs: { coverWidth: 65 }, content: [
+      { type: 'image', attrs: { mediaId: 'same', alt: 'first', width: 45 } },
+      { type: 'image', attrs: { mediaId: 'same', alt: 'second', width: 80 } },
+      { type: 'image', attrs: { mediaId: 'legacy', alt: 'legacy' } },
+    ] },
+  });
+  assert.equal(draft.document.attrs.coverWidth, 65);
+  assert.deepEqual(draft.document.content.map(({ attrs }) => attrs.width), [45, 80, undefined]);
+});
+
+test('DocumentV1 rejects widths outside 25–100 percent or not on the five point scale', () => {
+  for (const width of [0, 20, 26, 105, '50', null]) {
+    assert.throws(() => validator.validateDraft({ document: {
+      type: 'doc', content: [{ type: 'image', attrs: { mediaId: 'image', alt: 'Image', width } }],
+    } }), /width|largura|percent/iu);
+  }
+  for (const coverWidth of [0, 30.5, 101, '50']) {
+    assert.throws(() => validator.validateDraft({ document: {
+      type: 'doc', attrs: { coverWidth }, content: [],
+    } }), /width|largura|percent/iu);
+  }
+});
+
 test('validateDraft rejects unknown fields and non-DocumentV1 attributes', () => {
   assert.equal(typeof validator.validateDraft, 'function', 'content draft validation must be implemented');
   assert.throws(() => validator.validateDraft({ ...readyDraft(), ownerId: 'attacker' }), /unknown|campo/i);

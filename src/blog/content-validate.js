@@ -31,6 +31,13 @@ function textValue(value, label, maxLength) {
   return normalized;
 }
 
+function imageWidth(value, label) {
+  if (!Number.isInteger(value) || value < 25 || value > 100 || value % 5 !== 0) {
+    fail(`${label} must be a percentage from 25 to 100 in steps of 5`);
+  }
+  return value;
+}
+
 export function normalizeLink(href) {
   if (typeof href !== 'string' || !href
       || Array.from(href).some((character) => character === '\\' || character.codePointAt(0) <= 0x20)) {
@@ -88,9 +95,17 @@ function normalizeNode(node, state, depth = 0) {
   };
 
   switch (node.type) {
-    case 'doc':
-      assertKeys(node, new Set(['type', 'content']), 'doc');
-      return { type: 'doc', content: childNodes(['paragraph', 'heading', 'bulletList', 'orderedList', 'image'], 'doc') };
+    case 'doc': {
+      assertKeys(node, new Set(['type', 'attrs', 'content']), 'doc');
+      let attrs;
+      if (node.attrs !== undefined) {
+        assertObject(node.attrs, 'doc attributes');
+        assertKeys(node.attrs, new Set(['coverWidth']), 'doc attributes');
+        if (!own(node.attrs, 'coverWidth')) fail('doc attributes must contain coverWidth');
+        attrs = { coverWidth: imageWidth(node.attrs.coverWidth, 'cover width') };
+      }
+      return { type: 'doc', ...(attrs ? { attrs } : {}), content: childNodes(['paragraph', 'heading', 'bulletList', 'orderedList', 'image'], 'doc') };
+    }
     case 'paragraph':
       assertKeys(node, new Set(['type', 'content']), 'paragraph');
       return { type: 'paragraph', content: childNodes(['text', 'hardBreak'], 'paragraph') };
@@ -122,13 +137,14 @@ function normalizeNode(node, state, depth = 0) {
     case 'image': {
       assertKeys(node, new Set(['type', 'attrs']), 'image');
       assertObject(node.attrs, 'image attributes');
-      assertKeys(node.attrs, new Set(['mediaId', 'alt', 'caption']), 'image attributes');
+      assertKeys(node.attrs, new Set(['mediaId', 'alt', 'caption', 'width']), 'image attributes');
       const mediaId = textValue(node.attrs.mediaId, 'image mediaId', 128);
       const alt = textValue(node.attrs.alt, 'image alt', 500);
       const caption = node.attrs.caption === undefined ? undefined : textValue(node.attrs.caption, 'image caption', 500);
+      const width = node.attrs.width === undefined ? undefined : imageWidth(node.attrs.width, 'image width');
       if (!mediaId || !alt) fail('image mediaId and alt text are required');
       state.mediaIds.add(mediaId);
-      return { type: 'image', attrs: { mediaId, alt, ...(caption === undefined ? {} : { caption }) } };
+      return { type: 'image', attrs: { mediaId, alt, ...(caption === undefined ? {} : { caption }), ...(width === undefined ? {} : { width }) } };
     }
     default:
       fail(`DocumentV1 has an unsupported node: ${String(node.type)}`);

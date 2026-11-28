@@ -19,14 +19,16 @@ const posts = Array.from({ length: 100 }, (_, index) => {
     modifiedAt: new Date(Date.UTC(2026, 9, 13, 12, 0, index)).toISOString(),
   };
   if (index === 0) {
+    post.document.attrs = { coverWidth: 65 };
     const mediaId = '00000000-0000-4000-8000-000000000120';
     const sha = 'd'.repeat(64);
     post.coverMedia = { id: mediaId, variants: [{
-      width: 480, height: 320, mime: 'image/webp', byteLength: 512, sha256: sha,
-      objectKey: `public/${mediaId}/480-${sha}.webp`,
+      width: 360, height: 480, mime: 'image/webp', byteLength: 512, sha256: sha,
+      objectKey: `public/${mediaId}/360-${sha}.webp`,
     }] };
     post.media = [post.coverMedia];
-    post.document.content.push({ type: 'image', attrs: { mediaId, alt: 'Imagem partilhada na capa e no artigo' } });
+    post.document.content.push({ type: 'image', attrs: { mediaId, alt: 'Imagem antiga sem largura gravada' } });
+    post.document.content.push({ type: 'image', attrs: { mediaId, alt: 'Imagem partilhada na capa e no artigo', width: 40 } });
     post.document.content.unshift(
       { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Heading level two' }] },
       { type: 'heading', attrs: { level: 3 }, content: [{ type: 'text', text: 'Heading level three' }] },

@@ -21,7 +21,7 @@ function renderNode(node, mediaMap, key) {
     case 'image': {
       const media = mediaMap.get(node.attrs?.mediaId);
       if (!media) throw new TypeError('The published document references unavailable media.');
-      return <PublicImageFigure key={key} media={media} alt={node.attrs.alt} caption={node.attrs.caption} figure />;
+      return <PublicImageFigure key={key} media={media} alt={node.attrs.alt} caption={node.attrs.caption} displayWidth={node.attrs.width} figure />;
     }
     case 'paragraph':
     case 'heading':

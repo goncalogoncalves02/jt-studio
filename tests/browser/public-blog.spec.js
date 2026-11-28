@@ -37,14 +37,34 @@ test('published index is body-free and opening one article downloads only its ve
 });
 
 test('shared cover and inline image load together after client navigation', async ({ page }) => {
-  await page.route('**/storage/v1/object/public/blog-public/**', (route) => route.fulfill({ path: 'tests/fixtures/media/small.webp', contentType: 'image/webp' }));
+  await page.route('**/storage/v1/object/public/blog-public/**', (route) => route.fulfill({ path: 'tests/fixtures/media/portrait-3024x4032.jpg', contentType: 'image/jpeg' }));
   await page.goto('/blog');
   await page.locator('main a[href="/blog/post-000"]').first().click();
   await expect(page).toHaveURL(`${localBase}/blog/post-000`);
   await expect(page.locator('main h1')).toContainText('Artigo sintético 000');
-  await expect(page.locator('main article img')).toHaveCount(2);
+  await expect(page.locator('meta[property="og:image:width"]')).toHaveAttribute('content', '360');
+  await expect(page.locator('meta[property="og:image:height"]')).toHaveAttribute('content', '480');
+  await expect(page.locator('main article img')).toHaveCount(3);
+  await expect(page.locator('main article img').nth(0)).toHaveCSS('width', /\d+px/u);
+  await expect(page.locator('main article img').nth(0)).toHaveAttribute('style', /width: 65%;/u);
+  await expect(page.locator('main article img').nth(2)).toHaveAttribute('style', /width: 40%;/u);
   const sources = await page.locator('main article img').evaluateAll((images) => images.map((image) => image.currentSrc || image.src));
-  expect(sources[0]).toBe(sources[1]);
+  expect(new Set(sources).size).toBe(1);
+  const coverPresentation = await page.locator('main article img').first().evaluate((image) => ({
+    width: image.getBoundingClientRect().width, height: image.getBoundingClientRect().height,
+    objectFit: getComputedStyle(image).objectFit, style: image.getAttribute('style'),
+  }));
+  expect(coverPresentation.style).toContain('width: 65%');
+  expect(coverPresentation.objectFit).not.toBe('cover');
+  expect(coverPresentation.height / coverPresentation.width).toBeCloseTo(4 / 3, 1);
+  expect(await page.locator('main article img').nth(1).getAttribute('style')).toBeNull();
+  await expect(page.locator('main article img').nth(2)).toHaveAttribute('style', /width: 40%;/u);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => page.locator('main article img').first().evaluate((image) => image.getBoundingClientRect().height / image.getBoundingClientRect().width)).toBeCloseTo(4 / 3, 1);
+  await page.goto('/blog');
+  const card = page.locator('main article img').first();
+  expect(await card.getAttribute('style')).toBeNull();
+  await expect(card).toHaveCSS('object-fit', 'cover');
 });
 
 test('public DocumentV1 formatting is visible, nested, keyboard accessible, and responsive', async ({ page }) => {
@@ -320,7 +340,7 @@ test('direct missing and removed article 404s hydrate cleanly and recover throug
   await page.locator('main a[href="/blog/post-000"]').first().click();
   await expect(page).toHaveURL(`${localBase}/blog/post-000`);
   await expect(page.locator('main h1')).toContainText('Artigo sintético 000');
-  await expect(page.locator('main article figure')).toHaveCount(1);
+  await expect(page.locator('main article figure')).toHaveCount(2);
   await page.goBack();
   await expect(page).toHaveURL(`${localBase}/blog`);
   await page.goBack();

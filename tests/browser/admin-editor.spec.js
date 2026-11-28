@@ -12,14 +12,15 @@ const post = {
   coverMediaId: null, serviceId: 1, preparedAction: null, contentModifiedAt: '2026-11-24T12:00:00Z',
 };
 
-async function setup(page, initialUserId = id, initiallyLoggedIn = true) {
+async function setup(page, initialUserId = id, initiallyLoggedIn = true, initialFixturePost = post, initialMedia = []) {
   const writes = [];
   const expectedRevisions = [];
   let postReads = 0;
   let confirms = 0;
   let allowLive = false;
   let expireNextWrite = false;
-  let currentRevision = post.revision;
+  let fixturePost = structuredClone(initialFixturePost);
+  let currentRevision = fixturePost.revision;
   let currentUserId = initialUserId;
   let loggedIn = initiallyLoggedIn;
   let expireNextRead = false;
@@ -45,7 +46,7 @@ async function setup(page, initialUserId = id, initiallyLoggedIn = true) {
       case '/api/admin/publication/reconcile': return reply({ ...status, state: allowLive ? 'live' : 'building' });
       case '/api/admin/publication/current': return reply({ publication: null });
       case '/api/admin/publication/review':
-        return reply({ changes: [{ postId: id, revision: 1, action: 'upsert', title: post.title, slug: post.slug }] });
+        return reply({ changes: [{ postId: id, revision: 1, action: 'upsert', title: fixturePost.title, slug: fixturePost.slug }] });
       case '/api/admin/posts':
         if (method === 'GET' && url.searchParams.has('id')) postReads += 1;
         if (method === 'GET' && url.searchParams.has('id') && expireNextRead) {
@@ -66,10 +67,12 @@ async function setup(page, initialUserId = id, initiallyLoggedIn = true) {
           }
           if (body.expectedRevision !== currentRevision) return route.fulfill({ status: 409, json: { error: { code: 'BLOG_STALE_REVISION', message: 'Conflict.' } } });
           writes.push(body);
-          return reply({ post: { ...post, ...body.post, revision: body.expectedRevision + 1 } });
+          fixturePost = { ...fixturePost, ...body.post, revision: body.expectedRevision + 1 };
+          currentRevision = fixturePost.revision;
+          return reply({ post: fixturePost });
         }
-        return reply(url.searchParams.has('id') ? { post: { ...post, revision: currentRevision }, media: [] } : {
-          posts: [post, { ...post, id: '7d85d808-02c7-48b5-9f36-ab3a36551d6e', title: 'Nanoblading e Shadow', preparedAction: 'upsert' }],
+        return reply(url.searchParams.has('id') ? { post: { ...fixturePost, revision: currentRevision }, media: initialMedia } : {
+          posts: [fixturePost, { ...fixturePost, id: '7d85d808-02c7-48b5-9f36-ab3a36551d6e', title: 'Nanoblading e Shadow', preparedAction: 'upsert' }],
           hasNext: false,
         });
       default: return route.fulfill({ status: 404, json: {} });
@@ -142,6 +145,100 @@ test('a new article opens the empty editor', async ({ page }) => {
   await page.getByRole('button', { name: 'Novo artigo' }).click();
   await expect(page.getByRole('textbox', { name: 'Título', exact: true })).toHaveValue('');
   await expect(page.getByRole('textbox', { name: 'Corpo do artigo' })).toBeVisible();
+  await expect(page.getByRole('slider')).toHaveCount(0);
+});
+
+test('an unavailable referenced image does not show a width slider', async ({ page }) => {
+  const missingMediaId = 'aef302eb-18ee-40c9-87e2-3d8dbd874fb5';
+  const fixturePost = {
+    ...post,
+    document: { type: 'doc', content: [
+      { type: 'paragraph', content: [{ type: 'text', text: 'Artigo com media indisponível.' }] },
+      { type: 'image', attrs: { mediaId: missingMediaId, alt: 'Imagem em falta' } },
+    ] },
+  };
+  await setup(page, id, true, fixturePost);
+  await page.goto('/admin');
+  await page.getByRole('button', { name: fixturePost.title, exact: false }).click();
+  await expect(page.getByText('Imagem indisponível')).toBeVisible();
+  await expect(page.getByRole('slider')).toHaveCount(0);
+});
+
+test('cover and each existing image have independent native width sliders that save and reopen', async ({ page }) => {
+  const sharedMediaId = '3a8c46bd-0b28-4387-97cc-7c6adbd4b86f';
+  const fixturePost = {
+    ...post,
+    coverMediaId: sharedMediaId,
+    document: { type: 'doc', attrs: { coverWidth: 80 }, content: [
+      { type: 'paragraph', content: [{ type: 'text', text: 'Texto publicado.' }] },
+      { type: 'image', attrs: { mediaId: sharedMediaId, alt: 'Primeira ocorrência', width: 60 } },
+      { type: 'image', attrs: { mediaId: sharedMediaId, alt: 'Segunda ocorrência', width: 40 } },
+    ] },
+  };
+  const imageMedia = [{ id: sharedMediaId, variants: [{ width: 640, height: 480 }] }];
+  const state = await setup(page, id, true, fixturePost, imageMedia);
+  await page.goto('/admin');
+  await page.getByRole('button', { name: fixturePost.title, exact: false }).click();
+
+  const first = page.getByRole('slider', { name: 'Largura da imagem: Primeira ocorrência' });
+  const second = page.getByRole('slider', { name: 'Largura da imagem: Segunda ocorrência' });
+  const cover = page.getByRole('slider', { name: 'Largura da capa' });
+  await expect(first).toHaveValue('60');
+  await expect(second).toHaveValue('40');
+  await expect(cover).toHaveValue('80');
+  await first.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(first).toHaveValue('65');
+  await expect(second).toHaveValue('40');
+  await expect(page.locator('.editor-inline-image').nth(0).locator('img')).toHaveAttribute('style', /width: 65%;/u);
+  await expect(page.locator('.editor-inline-image').nth(1).locator('img')).toHaveAttribute('style', /width: 40%;/u);
+  await cover.focus();
+  await page.keyboard.press('End');
+  await expect(cover).toHaveValue('100');
+
+  await page.getByRole('button', { name: 'Guardar agora' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Guardado' })).toBeVisible();
+  const saved = state.writes.at(-1).post.document;
+  expect(saved.attrs).toEqual({ coverWidth: 100 });
+  expect(saved.content.slice(1).map((node) => node.attrs.width)).toEqual([65, 40]);
+  await page.getByRole('button', { name: 'Pré-visualizar' }).click();
+  const previewCover = page.getByRole('article', { name: 'Pré-visualização do artigo' }).locator('figure img').first();
+  await expect.poll(() => previewCover.evaluate((image) => image.getBoundingClientRect().width / image.parentElement.clientWidth)).toBeCloseTo(1, 1);
+
+  await page.goto('/admin');
+  await page.getByRole('button', { name: fixturePost.title, exact: false }).click();
+  await expect(page.getByRole('slider', { name: 'Largura da imagem: Primeira ocorrência' })).toHaveValue('65');
+  await expect(page.getByRole('slider', { name: 'Largura da imagem: Segunda ocorrência' })).toHaveValue('40');
+  await expect(page.getByRole('slider', { name: 'Largura da capa' })).toHaveValue('100');
+});
+
+test('editing text does not add a width field to a legacy image', async ({ page }) => {
+  const legacyMediaId = '72b5c6d2-e08d-4ff3-bf79-772654297ff7';
+  const fixturePost = {
+    ...post,
+    coverMediaId: legacyMediaId,
+    document: { type: 'doc', content: [
+      { type: 'paragraph', content: [{ type: 'text', text: 'Artigo antigo.' }] },
+      { type: 'image', attrs: { mediaId: legacyMediaId, alt: 'Capa antiga' } },
+    ] },
+  };
+  const imageMedia = [{ id: legacyMediaId, variants: [{ width: 640, height: 480 }] }];
+  const state = await setup(page, id, true, fixturePost, imageMedia);
+  await page.goto('/admin');
+  await page.getByRole('button', { name: fixturePost.title, exact: false }).click();
+  expect(await page.locator('.editor-inline-image img').getAttribute('style')).toBeNull();
+  await expect(page.getByRole('slider', { name: 'Largura da capa' })).toHaveValue('100');
+  await expect.poll(() => page.locator('.editor-cover-width-image').evaluate((image) => image.getBoundingClientRect().width / image.parentElement.clientWidth)).toBeCloseTo(1, 1);
+  const body = page.getByRole('textbox', { name: 'Corpo do artigo' });
+  await body.click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Só uma edição de texto.');
+  await page.getByRole('button', { name: 'Guardar agora' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Guardado' })).toBeVisible();
+  const savedImage = state.writes.at(-1).post.document.content.find((node) => node.type === 'image');
+  expect(savedImage.attrs).toEqual({ mediaId: legacyMediaId, alt: 'Capa antiga', caption: '' });
+  expect(savedImage.attrs).not.toHaveProperty('width');
 });
 
 test('reauth restores only the in-memory draft and keeps its original revision without autosaving', async ({ page }) => {

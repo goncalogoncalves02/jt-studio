@@ -100,6 +100,12 @@
 .editor-inline-image img { width: min(100%, 32rem); height: auto; border-radius: .3rem; }
 .editor-inline-image.is-selected { outline: 2px solid var(--rose); }
 .editor-inline-image figcaption { color: var(--muted); font-size: .8rem; margin-top: .35rem; }
+.editor-image-width, .editor-cover-width { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .25rem .75rem; margin-top: .75rem; font-size: .8rem; }
+.editor-image-width input, .editor-cover-width input { grid-column: 1; width: 100%; accent-color: var(--rose); }
+.editor-image-width output, .editor-cover-width output { grid-column: 2; grid-row: 1 / span 2; font-variant-numeric: tabular-nums; }
+.editor-cover-width { margin: .75rem 0 1rem; }
+.editor-cover-width-preview { width: 100%; overflow: hidden; }
+.editor-cover-width-image { display: block; width: 100%; max-width: 100%; height: auto; border-radius: .3rem; }
 .editor-document-actions { display: flex; flex-wrap: wrap; gap: .55rem; margin-top: 1.25rem; }
 .editor-status { color: var(--rose-deep); font-weight: 650; font-size: .85rem; }
 .editor-status:empty { display: none; }

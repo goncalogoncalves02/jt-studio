@@ -67,7 +67,7 @@ export default function BlogPost() {
             {post.modifiedAt !== post.publishedAt ? <span>Atualizado a <time dateTime={post.modifiedAt}>{formatDate(post.modifiedAt)}</time></span> : null}
           </div>
         </header>
-        {post.coverMedia ? <PublicImageFigure media={post.coverMedia} alt={post.title} eager sizes="(max-width: 720px) calc(100vw - 44px), 760px" className="mt-10 max-h-[36rem] w-full rounded-md object-cover" /> : null}
+        {post.coverMedia ? <PublicImageFigure media={post.coverMedia} alt={post.title} displayWidth={post.document.attrs?.coverWidth} eager sizes="(max-width: 720px) calc(100vw - 44px), 760px" className={post.document.attrs?.coverWidth === undefined ? 'mt-10 max-h-[36rem] w-full rounded-md object-cover' : 'mt-10 h-auto w-full rounded-md'} /> : null}
         <div className="public-article-content mt-10 text-lg leading-8 text-ink">{renderDocument(post.document, mediaMap)}</div>
         <aside className="mt-14 border-t border-ink/15 pt-8">
           <p className="text-muted">Artigo de Jaqueline Takiuti</p>

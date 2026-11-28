@@ -1,5 +1,21 @@
 begin;
 
+do $image_display_width$
+begin
+  if not blog_private.document_v1_valid('{"type":"doc","content":[{"type":"image","attrs":{"mediaId":"legacy","alt":"legacy"}}]}'::jsonb)
+    or not blog_private.document_v1_valid('{"type":"doc","attrs":{"coverWidth":65},"content":[{"type":"image","attrs":{"mediaId":"same","alt":"first","width":25}},{"type":"image","attrs":{"mediaId":"same","alt":"second","width":100}}]}'::jsonb) then
+    raise exception 'legacy or valid per-image width DocumentV1 was rejected';
+  end if;
+  if blog_private.document_v1_valid('{"type":"doc","attrs":{"coverWidth":26},"content":[]}'::jsonb)
+    or blog_private.document_v1_valid('{"type":"doc","attrs":{"coverWidth":"50"},"content":[]}'::jsonb)
+    or blog_private.document_v1_valid('{"type":"doc","attrs":[],"content":[]}'::jsonb)
+    or blog_private.document_v1_valid('{"type":"doc","content":[{"type":"image","attrs":{"mediaId":"x","alt":"x","width":26}}]}'::jsonb)
+    or blog_private.document_v1_valid('{"type":"doc","content":[{"type":"image","attrs":{"mediaId":"x","alt":"x","width":"50"}}]}'::jsonb) then
+    raise exception 'invalid image display width was accepted';
+  end if;
+end;
+$image_display_width$;
+
 do $task3_editorial_inputs$
 declare
   v_owner_id constant uuid := '00000000-0000-0000-0000-000000000103';

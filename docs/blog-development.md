@@ -152,6 +152,14 @@ the other article bodies. The `/admin` HTML shell has no private data, carries
 `noindex, nofollow` in its metadata and headers, and stays outside the sitemap.
 The editor and codecs load through the authenticated panel's lazy entry points.
 
+DocumentV1 may carry an optional `attrs.coverWidth` on its root and an optional
+`attrs.width` on each image node. Both use integer percentages from 25 through 100
+in steps of 5. If a value is absent, the image retains its previous layout. Width is
+per occurrence and leaves the shared media group, card thumbnails, and
+Open Graph image metadata unchanged. Migration
+`20261128122727_task10_image_display_width.sql` extends the strict validator.
+Apply it to the target Supabase project before enabling the width controls there.
+
 Generated `/blog/*` files take priority over the Netlify 404 redirect, and missing
 static blog files follow `/blog/* /404.html 404` before the SPA fallback. `_headers`
 gives HTML and the release manifest revalidation headers, while `/blog-data/*`
@@ -519,12 +527,13 @@ published containers.
 13. `20261122231804_task7_publication_confirmation_provider_fence.sql`
 14. `20261124224000_task8_build_slot_reconciliation.sql`
 15. `20261124231453_task9_editorial_panel.sql`
+16. `20261128122727_task10_image_display_width.sql`
 
 ### Scoped future provisioning steps (explicit user authorization required)
 
 1. **Local fresh rehearsal first:** Verify the integrated gate, including the separate full-flow backend if the existing test backend has retained articles. Record the local migration and advisor results before coordinator review.
 2. **Existing Supabase project (`jt-studio`).**
-   - Apply the 15 migrations above in order and verify advisors, RLS and effective grants.
+   - Apply the migrations above in order and verify advisors, RLS and effective grants.
    - The owner creates the account in Auth and disables public signup and anonymous sign-ins.
      Bind the confirmed account UUID to the database and use the same UUID for `BLOG_ADMIN_USER_ID`.
      Review the current singleton first. One updated row is expected on first provisioning.
