@@ -1,5 +1,8 @@
 # Blog development and verification
 
+The [current handoff](blog-handoff.md#produção-em-30-de-novembro-de-2026)
+records the first production deploy from PR #5 and the remaining acceptance checks.
+
 > **Task 10 adds the integrated verification gate and the provisioning procedure.**
 > See [the handoff](blog-handoff.md) for evidence and pending remote and device checks.
 >
@@ -529,12 +532,48 @@ published containers.
 15. `20261124231453_task9_editorial_panel.sql`
 16. `20261128122727_task10_image_display_width.sql`
 
+### Local HTTPS admin smoke test with the configured account
+
+This procedure covers the earlier loopback sign-in check. For the deployed
+panel, follow [production acceptance](#production-acceptance-after-merge).
+Wait for explicit authorization before connecting a local panel to the
+production Supabase project.
+
+1. Confirm the checkout commit and the exact Supabase project. Check the owner
+   binding and recent sessions with read-only queries.
+   Use the baseline to identify the session created by this test. The stored `authorized_owner_id` in
+   `blog_private.settings` is the value for `BLOG_ADMIN_USER_ID`.
+2. Build the static admin shell using `npm run build:fixture` and run the actual
+   session and posts Functions behind a single loopback HTTPS origin. The local
+   HTTPS adapter in `tests/e2e/blog-editor.mjs` is a reference for routing. It sets
+   up synthetic users and exercises publication, so do not run it against the
+   cloud project. Verify browser trust for the local certificate, the exact origin
+   and loopback-only listeners before opening the login form. Keep the existing
+   secure cookie, CSRF and origin checks.
+3. Pass `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`,
+   `BLOG_ADMIN_USER_ID`, `BLOG_SESSION_ENCRYPTION_KEY` and `BLOG_PUBLIC_ORIGIN` to
+   the server process. Generate an ephemeral session-encryption key and accept
+   the Supabase server secret directly from the user through hidden terminal input.
+   Keep both in process memory and out of client bundles, shell history, logs,
+   files and chat. The browser submits the account password to the local login
+   form only. Mount the session endpoints and GET access to posts. The panel
+   also queries `GET /api/admin/publication/current`. If serving this route,
+   expose only that read operation. Leave publishing and Netlify credentials
+   outside the test runtime.
+4. Ask the user to sign in via the local HTTPS `/admin` URL. Verify the article
+   list and editor open under the expected owner, then have the user sign out
+   and confirm that the panel again requires authentication. With an empty blog,
+   open the blank editor via `Novo artigo` and leave its fields untouched. Inspect the
+   resulting session state without logging credentials or cookies. Stop the
+   task-owned local process afterwards. Draft saves, uploads and publication
+   are separate tests requiring their own scope against this backend.
+
 ### Scoped future provisioning steps (explicit user authorization required)
 
 1. **Local fresh rehearsal first:** Verify the integrated gate, including the separate full-flow backend if the existing test backend has retained articles. Record the local migration and advisor results before coordinator review.
-2. **Existing Supabase project (`jt-studio`).**
+2. **Existing Supabase project (`jt-studio`).** Initial provisioning and owner binding took place on 25 November 2026. The image width migration was applied on 30 November 2026. All 16 entries match Git.
    - Apply the migrations above in order and verify advisors, RLS and effective grants.
-   - The owner creates the account in Auth and disables public signup and anonymous sign-ins.
+   - The owner creates the account in Auth. Verify the public signup and anonymous sign-in settings before deployment. Changes to these settings were outside the migration and owner-binding authorization.
      Bind the confirmed account UUID to the database and use the same UUID for `BLOG_ADMIN_USER_ID`.
      Review the current singleton first. One updated row is expected on first provisioning.
      An existing UUID requires a separate review before replacement.
@@ -563,3 +602,21 @@ published containers.
    - Use an isolated site and backend configuration that cannot publish production. Check
      raw HTML and sitemap, deploy mapping, login after a reopen, real HEIC, VoiceOver and
      keyboard on iPhone Safari, and the WhatsApp preview.
+
+### Production acceptance after merge
+
+1. Match the production deploy marked **Published** in Netlify to the commit on
+   `main` and its deploy ID to `/blog-release.json`. Confirm the public blog,
+   the admin shell and HTTP 401 from the session endpoint without signing in.
+2. Confirm the replacement Supabase secret is set in Netlify and the exposed
+   key has been revoked. Confirm the secrets are limited to Production, the
+   hook targets `main` on the same site, and public sign-up and anonymous sign-in
+   are disabled in Supabase Auth.
+3. Have the administrator enter their credentials directly in `/admin`. Save
+   and reopen a draft with a cover and an inline image, check that the widths
+   persist, then sign out and confirm the editor requires sign-in again. Check
+   an original HEIC photo and VoiceOver on an iPhone.
+4. With approval for public content, publish an article intended to remain
+   online. Match the resulting Netlify deploy and public release manifest, then
+   check the public article, sitemap and WhatsApp preview. For an ambiguous
+   publish result, follow the reconciliation and rollback guidance above.

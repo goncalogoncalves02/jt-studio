@@ -1,5 +1,70 @@
 # Blog editorial — pausa e ponto de retoma (execução de 2026-10-11)
 
+## Produção em 30 de novembro de 2026
+
+- O utilizador fez merge do [PR #5](https://github.com/goncalogoncalves02/jt-studio/pull/5)
+  para `main` em `ea28edbd75904dcc4c29aebf4b65f6045da473fc`. Os nove gates
+  do [CI do PR](https://github.com/goncalogoncalves02/jt-studio/actions/runs/46208419881)
+  passaram em `0ae96f9a0f3040f10539e580c772eae75dbf49a7`. O merge tem
+  a mesma árvore Git. O GitHub não mostra uma execução separada no commit de merge.
+- O [Netlify publicou o deploy de produção](https://app.netlify.com/projects/neon-tartufo-9ea1b3/deploys/6b0da2afcd4194be8a26a704)
+  desse commit. O [manifesto público](https://jaquelinetakiutistudio.com/blog-release.json)
+  devolveu o mesmo ID de deploy e a release inicial
+  `00000000-0000-0000-0000-000000000001`. `/blog` e `/admin` devolveram
+  HTML próprio com HTTP 200. `/admin` enviou `X-Robots-Tag: noindex, nofollow`
+  e `GET /api/admin/session` sem sessão devolveu HTTP 401.
+- O histórico do Supabase `jt-studio` coincide com os 16 ficheiros do Git.
+  A migração `20261128122727_task10_image_display_width.sql` foi aplicada e
+  verificada com documentos antigos, larguras válidas e valores inválidos.
+  A conta administradora está associada e o bucket de rascunhos é privado.
+- Antes de entregar o painel à cliente, seguir a
+  [validação em produção](blog-development.md#production-acceptance-after-merge).
+  O login, logout, gravação, upload e primeira publicação editorial no
+  Netlify real continuam por validar. Confirmar também a revogação da chave
+  Supabase anteriormente exposta, o contexto Production dos segredos e as
+  definições de registo público e login anónimo. A validação em iPhone
+  físico com VoiceOver e a pré-visualização no WhatsApp estão pendentes.
+
+## Retoma em 25 de novembro de 2026
+
+*Registo histórico. O estado atual está na secção acima.*
+
+**O próximo passo é testar o login no painel local ligado ao Supabase
+JT Studio.** A ligação a este backend e a criação da sessão de teste aguardam
+autorização explícita. Após autorização, seguir o
+[procedimento de teste](blog-development.md#local-https-admin-smoke-test-with-the-configured-account).
+O utilizador introduz a chave do servidor num terminal com entrada oculta e a
+palavra-passe no próprio painel.
+
+- **Código e CI.** A worktree é `/home/goncalo/.codex/worktrees/e094/jt-studio`,
+  branch `feature/blog-editorial`. O commit assinado `95381189f89ba41cd56ba0b7698307db3218f61e`
+  está publicado nessa branch. O [PR #5](https://github.com/goncalogoncalves02/jt-studio/pull/5)
+  está em rascunho para `main`. [Blog Editorial Verification](https://github.com/goncalogoncalves02/jt-studio/actions/runs/45710853291)
+  passou os nove gates nesse SHA. A [revisão automática do Claude](https://github.com/goncalogoncalves02/jt-studio/actions/runs/45710852872)
+  falhou na execução e não produziu um resultado de revisão. O título do PR
+  contém `[skip netlify]`, de acordo com a configuração de previews do projeto.
+- **Supabase cloud jt-studio.** As 15 migrações aprovadas foram aplicadas e os
+  nomes e versões da listagem remota foram comparados com o Git. A leitura
+  final confirmou a conta administradora associada, e-mail confirmado,
+  palavra-passe registada e um início de sessão recente no Supabase. O login
+  através do painel ainda está por verificar. Para descobrir o UUID sem
+  duplicar dados da conta, ler `authorized_owner_id` no singleton de
+  `blog_private.settings`. A evidência de provisionamento está em
+  `.superpowers/sdd/2026-10-11-blog-editorial/task10-cloud-20261125/supabase-provisioning.md`.
+- **Estado para publicação.** O Netlify atual publica automaticamente a
+  partir de main. O painel e as Functions do blog ainda não estão
+  configurados em produção. A rota pública `/admin` ainda devolve a página
+  inicial do site. A cópia estática local serviu para a revisão visual,
+  incluindo imagens, e o utilizador aceitou dispensar um preview estático
+  adicional. O ensaio autenticado local, a validação em iPhone/VoiceOver e
+  a pré-visualização WhatsApp continuam por fazer.
+- **Autorizações.** Os anteriores push e PR em rascunho, as 15 migrações e
+  o vínculo da conta foram autorizados e executados. A ligação do painel
+  local ao Supabase, as alterações de configuração Auth ou Netlify, a
+  passagem a pronto para revisão, o merge e o deploy dependem do respetivo
+  âmbito de autorização. O modelo Supabase de recuperação permanece o
+  original, porque a edição no painel exige SMTP próprio.
+
 > **Etapa 10, implementação e verificação integrada local.** O comando
 > `npm run verify:blog` encadeia lint, testes unitários e SQL, builds,
 > E2E e Chromium. A prova do fluxo editorial usa Auth, PostgreSQL, Storage,
@@ -31,8 +96,8 @@
 >
 > Consultar [o runbook](blog-development.md) e a evidência local em
 > `.superpowers/sdd/2026-10-11-blog-editorial/task10-local-20261125/`.
-> CI remoto, preview HTTPS isolado, WhatsApp, iPhone físico com VoiceOver
-> e deploy continuam pendentes de verificação e das autorizações aplicáveis.
+> O CI remoto passou entretanto, conforme o estado de retoma acima. O teste
+> autenticado, WhatsApp, iPhone físico com VoiceOver e deploy continuam pendentes.
 
 > **Implementação local da etapa 9.** O painel `/admin` mantém a navegação,
 > a tipografia e a paleta do site. A lista lateral acompanha o editor em desktop.
@@ -70,7 +135,7 @@
 >
 > Evidência em `.superpowers/sdd/2026-10-11-blog-editorial/task8-local-20261124/`.
 > O teste do Netlify real e da publicação atómica fica pendente de uma integração
-> autorizada. As etapas 9 e 10 permanecem por iniciar.
+> autorizada. O estado das etapas 9 e 10 consta acima.
 
 > **Aceitação local da etapa 7, 22 de novembro de 2026.** A migração de
 > revalidação da sessão Supabase do commit `9ab1d25` foi aplicada ao PostgreSQL
