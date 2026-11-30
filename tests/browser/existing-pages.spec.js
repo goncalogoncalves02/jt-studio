@@ -129,3 +129,70 @@ test('legacy createRoot replaces template metadata without duplicates', async ({
   await expect(page.locator('script[src*="googletagmanager.com/gtag/js"]')).toHaveCount(1);
   expect(browserErrors).toEqual([]);
 });
+
+test('publishes one consistent studio address and approved map across public pages', async ({ page, request }) => {
+  const address = 'Avenida 5 de outubro, 101, 2900-312 Setúbal';
+  const mapUrl = 'https://maps.app.goo.gl/ow78yqB8xa1jrT7aA';
+  const iframeUrl = 'https://www.google.com/maps/embed?pb=!1m14!1m8!1m3!1d780.3419506084326!2d-8.8932039!3d38.525289!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0xd19432173fbe0a7%3A0x167eb00bf4a5e166!2sTakiuti%20Studio%20-%20Micropigmenta%C3%A7%C3%A3o%20%26%20Tattoo%20Set%C3%BAbal!5e0!3m2!1spt-PT!2spt!4v1796059218945!5m2!1spt-PT!2spt';
+  await page.route(/^https:\/\/(?:consent\.cookiebot\.com|www\.googletagmanager\.com|www\.google-analytics\.com|fonts\.googleapis\.com|fonts\.gstatic\.com|maps\.googleapis\.com|www\.google\.com)\//, async (route) => {
+    const resourceType = route.request().resourceType();
+    const contentType = resourceType === 'stylesheet' ? 'text/css' : resourceType === 'script' ? 'application/javascript' : 'text/html';
+    const body = resourceType === 'document' ? '<!doctype html><html><head></head><body></body></html>' : '';
+    await route.fulfill({ status: 200, contentType, body });
+  });
+  const contactResponse = await request.get('/contactos');
+  const contactHtml = await contactResponse.text();
+  expect(contactHtml).toContain(address);
+  expect(contactHtml).toContain(mapUrl);
+  expect(contactHtml).toContain(iframeUrl);
+  expect(contactHtml).toContain(`Morada: ${address}`);
+  expect(contactHtml).toContain(`og:description" content="Contacte o JT Studio em Setúbal. Morada: ${address}`);
+  expect(contactHtml).toContain(`twitter:description" content="Contacte o JT Studio em Setúbal. Morada: ${address}`);
+  expect(contactHtml).toContain('geo.position" content="38.5254383;-8.8930472');
+  expect(contactHtml).toContain('ICBM" content="38.5254383, -8.8930472');
+  expect(contactHtml).not.toMatch(/Machadas|2900-466|38\.532176|-8\.898165|0x1ded7669472cf180/u);
+
+  const faqResponse = await request.get('/info');
+  const faqHtml = await faqResponse.text();
+  expect(faqHtml).toContain(`O JT Studio fica na ${address}.`);
+  expect(faqHtml).toContain(`"acceptedAnswer":{"@type":"Answer","text":"O JT Studio fica na ${address}.`);
+
+  await page.goto('/contactos');
+  await expect(page.locator('main a[href="https://maps.app.goo.gl/ow78yqB8xa1jrT7aA"]')).toHaveCount(2);
+  await expect(page.locator('footer a[href="https://maps.app.goo.gl/ow78yqB8xa1jrT7aA"]')).toHaveCount(1);
+  await expect(page.locator('main a[href="https://maps.app.goo.gl/ow78yqB8xa1jrT7aA"]').first()).toContainText(address);
+  await expect(page.locator('main a[href="https://maps.app.goo.gl/ow78yqB8xa1jrT7aA"]').last()).toHaveText('Abrir no Maps →');
+  await expect(page.getByRole('link', { name: 'Abrir no Maps →' })).toHaveAttribute('href', mapUrl);
+  await expect(page.locator('footer').getByRole('link', { name: address })).toHaveAttribute('href', mapUrl);
+  await expect(page.locator('iframe[title="Mapa de localização do JT Studio em Setúbal"]')).toHaveAttribute('src', iframeUrl);
+  await expect(page.locator('meta[name="geo.position"]')).toHaveAttribute('content', '38.5254383;-8.8930472');
+  await expect(page.locator('meta[name="ICBM"]')).toHaveAttribute('content', '38.5254383, -8.8930472');
+  for (const [name, attribute] of [['description', 'name'], ['og:description', 'property'], ['twitter:description', 'name']]) {
+    const selector = `meta[${attribute}="${name}"]`;
+    await expect(page.locator(selector)).toHaveAttribute('content', new RegExp(address));
+  }
+  await expect(page.locator('iframe[title="Mapa de localização do JT Studio em Setúbal"]').locator('xpath=../..')).toContainText(address);
+  const businessSchema = await page.locator('script[type="application/ld+json"]').evaluateAll((scripts) => scripts.flatMap((script) => {
+    try { const value = JSON.parse(script.textContent); return value['@type'] === 'BeautySalon' ? [value] : []; } catch { return []; }
+  }));
+  expect(businessSchema).toHaveLength(1);
+  expect(businessSchema[0].address).toMatchObject({ streetAddress: 'Avenida 5 de outubro, 101', postalCode: '2900-312', addressLocality: 'Setúbal', addressCountry: 'PT' });
+  expect(businessSchema[0].geo).toMatchObject({ latitude: 38.5254383, longitude: -8.8930472 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mapsLink = page.getByRole('link', { name: 'Abrir no Maps →' });
+  await mapsLink.focus();
+  await expect(mapsLink).toBeFocused();
+  await expect(mapsLink).toBeVisible();
+
+  await page.locator('footer').getByRole('link', { name: 'Info & FAQ' }).click();
+  await expect(page).toHaveURL(/\/info$/u);
+  await expect(page.locator('footer a[href="https://maps.app.goo.gl/ow78yqB8xa1jrT7aA"]')).toHaveCount(1);
+  await expect(page.locator('footer').getByRole('link', { name: address })).toHaveAttribute('href', mapUrl);
+  const faqQuestion = page.getByRole('button', { name: 'Onde fica o JT Studio em Setúbal?' });
+  await faqQuestion.click();
+  await expect(page.locator('main')).toContainText(`O JT Studio fica na ${address}.`);
+  const faqSchema = await page.locator('script[type="application/ld+json"]').evaluateAll((scripts) => scripts.flatMap((script) => {
+    try { const value = JSON.parse(script.textContent); return value['@type'] === 'FAQPage' ? [value] : []; } catch { return []; }
+  }));
+  expect(faqSchema[0].mainEntity.find((item) => item.name === 'Onde fica o JT Studio em Setúbal?').acceptedAnswer.text).toContain(`O JT Studio fica na ${address}.`);
+});

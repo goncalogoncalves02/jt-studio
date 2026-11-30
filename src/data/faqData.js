@@ -1,3 +1,5 @@
+import { studioLocation } from "./studioLocation";
+
 export const faqData = [
   {
     id: 1,
@@ -27,7 +29,7 @@ export const faqData = [
   {
     id: 6,
     question: "Onde fica o JT Studio em Setúbal?",
-    answer: "O JT Studio está localizado na Estrada das Machadas, nº 3C, 2900-466 Setúbal. Recebemos clientes de toda a península de Setúbal, incluindo Palmela, Azeitão, Sesimbra e Pinhal Novo. Para agendar, contacte-nos pelo WhatsApp (+351 962 149 209) ou através do nosso sistema de marcações online."
+    answer: `O JT Studio fica na ${studioLocation.address}. Recebemos clientes de toda a península de Setúbal, incluindo Palmela, Azeitão, Sesimbra e Pinhal Novo. Para agendar, contacte-nos pelo WhatsApp (+351 962 149 209) ou através do nosso sistema de marcações online.`
   },
   {
     id: 7,
