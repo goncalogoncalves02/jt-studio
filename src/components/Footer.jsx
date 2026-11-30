@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { studioLocation } from "../data/studioLocation";
 
 const navLinks = [
   { label: "Início", to: "/" },
@@ -12,7 +13,7 @@ const navLinks = [
 const contactLinks = [
   { label: "WhatsApp", href: "https://wa.me/351962149209", value: "+351 962 149 209" },
   { label: "Instagram", href: "https://www.instagram.com/jtmicroblading/", value: "@jtmicroblading" },
-  { label: "Localização", href: "https://maps.app.goo.gl/5hpuH5kQ1kCkbFqt8", value: "Setúbal, Portugal" },
+  { label: "Localização", href: studioLocation.mapUrl, value: studioLocation.address },
 ];
 
 const bookingLinks = [

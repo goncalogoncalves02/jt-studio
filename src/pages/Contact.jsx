@@ -1,4 +1,5 @@
 import SEO from "../components/SEO";
+import { studioLocation } from "../data/studioLocation";
 
 const contactSchema = {
   "@context": "https://schema.org",
@@ -27,7 +28,7 @@ const contactSchema = {
 const contactCards = [
   { label: "WhatsApp", value: "+351 962 149 209", href: "https://wa.me/351962149209", italic: true },
   { label: "Instagram", value: "@jtmicroblading", href: "https://www.instagram.com/jtmicroblading/", italic: true },
-  { label: "Morada", value: "Estrada das Machadas,\nnº 3C, 2900-466 Setúbal", href: "https://maps.app.goo.gl/5hpuH5kQ1kCkbFqt8", italic: false },
+  { label: "Morada", value: studioLocation.address, href: studioLocation.mapUrl, italic: false },
   { label: "Horário", value: "Seg — Sáb · 09—20h", href: null, italic: true },
 ];
 
@@ -67,7 +68,7 @@ const Contact = () => (
   <div className="min-h-screen bg-cream">
     <SEO
       title="Contactos"
-      description="Contacte o JT Studio em Setúbal. Morada: Estrada das Machadas nº 3C. Telefone: +351 962 149 209. Agende online."
+      description={`Contacte o JT Studio em Setúbal. Morada: ${studioLocation.address}. Telefone: +351 962 149 209. Agende online.`}
       structuredData={contactSchema}
     />
 
@@ -135,7 +136,7 @@ const Contact = () => (
           <div className="bg-cream-2 border border-line relative overflow-hidden min-h-[600px] max-[900px]:min-h-[380px] max-[700px]:min-h-[380px] flex flex-col">
             <div className="flex-1 relative min-h-[280px]">
               <iframe
-                src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d195.0668174828145!2d-8.898165395866998!3d38.53217575333997!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0xd1943a3725116a3%3A0x1ded7669472cf180!2sEstr.%20das%20Machadas%203C%2C%202900-466%20Set%C3%BAbal!5e0!3m2!1spt-PT!2spt!4v1767307877115!5m2!1spt-PT!2spt"
+                src={studioLocation.mapEmbedUrl}
                 title="Mapa de localização do JT Studio em Setúbal"
                 loading="lazy"
                 referrerPolicy="no-referrer-when-downgrade"
@@ -145,10 +146,10 @@ const Contact = () => (
             <div className="p-[22px_26px] bg-ink text-cream flex justify-between items-center flex-wrap gap-[14px]">
               <div>
                 <div className="font-mono text-[11px] tracking-[0.2em] uppercase text-gold-light">— JT Studio</div>
-                <div className="font-serif text-[18px] italic">Estrada das Machadas, nº 3C</div>
+                <div className="font-serif text-[18px] italic">{studioLocation.address}</div>
               </div>
               <a
-                href="https://maps.app.goo.gl/5hpuH5kQ1kCkbFqt8"
+                href={studioLocation.mapUrl}
                 target="_blank" rel="noopener noreferrer"
                 className="font-mono text-[11px] tracking-[0.2em] uppercase text-gold-light border-b border-gold-light pb-0.5 no-underline hover:text-cream hover:border-cream transition-colors duration-200 inline-flex items-center min-h-[44px]"
               >

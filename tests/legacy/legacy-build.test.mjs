@@ -20,12 +20,12 @@ const expectedBusinessData = {
   telephone: '+351962149209',
   address: {
     '@type': 'PostalAddress',
-    streetAddress: 'Estrada das Machadas, nº 3C',
+    streetAddress: 'Avenida 5 de outubro, 101',
     addressLocality: 'Setúbal',
-    postalCode: '2900-466',
+    postalCode: '2900-312',
     addressCountry: 'PT',
   },
-  geo: { '@type': 'GeoCoordinates', latitude: 38.532176, longitude: -8.898165 },
+  geo: { '@type': 'GeoCoordinates', latitude: 38.5254383, longitude: -8.8930472 },
   sameAs: ['https://www.instagram.com/jtmicroblading/'],
   priceRange: '€€',
   areaServed: [
@@ -80,6 +80,7 @@ test('legacy_build_preserves_static_metadata_before_javascript', () => {
   assert.equal(attr(themes[0], 'content'), '#B0264A');
   assert.equal(schemas.length, 1);
   assert.deepEqual(JSON.parse(schemas[0].childNodes.map((child) => child.value ?? '').join('')), expectedBusinessData);
+  assert.match(html, /Morada: Avenida 5 de outubro, 101, 2900-312 Setúbal/u);
   assert.equal(bootstrap.length, 0, 'legacy output remains a client shell, not a fixture build');
 });
 

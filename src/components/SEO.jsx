@@ -3,6 +3,7 @@ import { Helmet } from "react-helmet-async";
 import { useLocation } from "react-router-dom";
 import { safeJson } from "../blog/safe-json.js";
 import { HeadDataContext } from "../blog/HeadDataContext.js";
+import { studioLocation } from "../data/studioLocation";
 
 const SEO = ({ title, description, image, imageWidth, imageHeight, url, type = "website", publishedAt, modifiedAt, structuredData, noindex = false }) => {
   const { pathname } = useLocation();
@@ -32,15 +33,15 @@ const SEO = ({ title, description, image, imageWidth, imageHeight, url, type = "
     telephone: "+351962149209",
     address: {
       "@type": "PostalAddress",
-      streetAddress: "Estrada das Machadas, nº 3C",
-      addressLocality: "Setúbal",
-      postalCode: "2900-466",
-      addressCountry: "PT",
+      streetAddress: studioLocation.streetAddress,
+      addressLocality: studioLocation.city,
+      postalCode: studioLocation.postalCode,
+      addressCountry: studioLocation.country,
     },
     geo: {
       "@type": "GeoCoordinates",
-      latitude: 38.532176,
-      longitude: -8.898165,
+      latitude: studioLocation.latitude,
+      longitude: studioLocation.longitude,
     },
     sameAs: ["https://www.instagram.com/jtmicroblading/"],
     priceRange: "€€",
@@ -157,9 +158,9 @@ const SEO = ({ title, description, image, imageWidth, imageHeight, url, type = "
       {/* Localização e Autor */}
       <meta name="author" content="Jaqueline Takiuti Studio" />
       <meta name="geo.region" content="PT-15" />
-      <meta name="geo.placename" content="Setúbal" />
-      <meta name="geo.position" content="38.532176;-8.898165" />
-      <meta name="ICBM" content="38.532176, -8.898165" />
+      <meta name="geo.placename" content={studioLocation.city} />
+      <meta name="geo.position" content={`${studioLocation.latitude};${studioLocation.longitude}`} />
+      <meta name="ICBM" content={`${studioLocation.latitude}, ${studioLocation.longitude}`} />
       <meta name="theme-color" content="#be185d" />
 
       {/* Open Graph */}
