@@ -34,7 +34,7 @@ export const faqData = [
   {
     id: 7,
     question: "Quanto custa a micropigmentação de sobrancelhas em Setúbal?",
-    answer: "No JT Studio em Setúbal, a micropigmentação de sobrancelhas (Nanoblading ou Shadow) tem um valor de €130. O preço inclui a sessão completa com mapeamento facial personalizado. O design de sobrancelhas simples está disponível a partir de €10. Recomendamos um retoque anual para manter os resultados."
+    answer: "No JT Studio em Setúbal, a micropigmentação de sobrancelhas (Nanoblading ou Shadow) tem um valor de €170. O preço inclui a sessão completa com mapeamento facial personalizado. O design de sobrancelhas simples está disponível a partir de €10. Recomendamos um retoque anual para manter os resultados."
   },
   {
     id: 8,
