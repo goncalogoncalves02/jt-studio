@@ -39,7 +39,7 @@ export const faqData = [
   {
     id: 8,
     question: "Quanto custa a micropigmentação labial em Setúbal?",
-    answer: "A micropigmentação labial no JT Studio em Setúbal tem um valor de €140. O procedimento inclui definição do contorno, efeito lip blush ou neutralização de tons escuros, com um aspeto natural e saudável. A sessão tem uma duração aproximada de 1h20."
+    answer: "A micropigmentação labial no JT Studio em Setúbal tem um valor de €180. O procedimento inclui definição do contorno, efeito lip blush ou neutralização de tons escuros, com um aspeto natural e saudável. A sessão tem uma duração aproximada de 1h20."
   },
   {
     id: 9,
